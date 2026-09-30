@@ -1,0 +1,15 @@
+{
+  "short_name": "GoIsland",
+  "name": "GoIsland Tourism System",
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    }
+  ],
+  "start_url": "/goisland/auth/login.php",
+  "background_color": "#ffffff",
+  "theme_color": "#0d6efd",
+  "display": "standalone"
+}
