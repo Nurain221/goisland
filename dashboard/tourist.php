@@ -19,7 +19,7 @@ require_once '../includes/navbar.php';
 
 <div class="container my-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
-        <h2>My Island Trips & Bookings</h2>
+        <h2 class="fw-bold">My Island Trips & Bookings</h2>
         <a href="../booking/create.php" class="btn btn-primary fw-bold">+ New Booking Request</a>
     </div>
 
@@ -43,27 +43,51 @@ require_once '../includes/navbar.php';
                                 <th>Booking ID</th>
                                 <th>Departure Date</th>
                                 <th>Passengers</th>
-                                <th>Status</th>
+                                <th>Admin Approval</th>
+                                <th>Trip / Boat Status</th>
                                 <th>Created On</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php foreach ($myBookings as $b): ?>
+                                <?php 
+                                    $adminStatus = $b['b_admin_approval'] ?? 'Pending';
+                                    $tripStatus  = $b['b_status'] ?? 'Pending';
+                                    $hasBoat     = !empty($b['boat_id']) && $b['boat_id'] != 0;
+                                ?>
                                 <tr>
                                     <td class="fw-bold">#BK-<?= str_pad($b['booking_id'], 4, '0', STR_PAD_LEFT) ?></td>
-                                    <td><?= date('d M Y', strtotime($b['b_date'])) ?></td>
-                                    <td><span class="badge bg-secondary"><?= $b['total_passengers'] ?> Passenger(s)</span></td>
+                                    <td><strong><?= date('d M Y', strtotime($b['b_date'])) ?></strong></td>
+                                    <td><span class="badge bg-secondary"><?= htmlspecialchars($b['b_passengercount']) ?> Passenger(s)</span></td>
+                                    
+                                    <!-- Admin Approval Column -->
                                     <td>
-                                        <?php if ($b['b_status'] === 'Pending'): ?>
-                                            <span class="badge bg-warning text-dark">Pending Approval</span>
-                                        <?php elseif ($b['b_status'] === 'Confirmed'): ?>
-                                            <span class="badge bg-success">Confirmed</span>
-                                        <?php elseif ($b['b_status'] === 'Completed'): ?>
-                                            <span class="badge bg-info">Completed</span>
-                                        <?php else: ?>
-                                            <span class="badge bg-danger">Cancelled</span>
+                                        <?php if ($adminStatus === 'Pending'): ?>
+                                            <span class="badge bg-warning text-dark">⏳ Awaiting Admin Approval</span>
+                                        <?php elseif ($adminStatus === 'Approved'): ?>
+                                            <span class="badge bg-success">Approved</span>
+                                        <?php elseif ($adminStatus === 'Rejected'): ?>
+                                            <span class="badge bg-danger">Rejected</span>
                                         <?php endif; ?>
                                     </td>
+
+                                    <!-- Overall Trip & Boat Status Column -->
+                                    <td>
+                                        <?php if ($adminStatus === 'Pending'): ?>
+                                            <span class="text-muted small">Pending Review</span>
+                                        <?php elseif ($adminStatus === 'Rejected'): ?>
+                                            <span class="text-muted small">N/A</span>
+                                        <?php elseif ($adminStatus === 'Approved' && !$hasBoat): ?>
+                                            <span class="badge bg-info text-dark">🌊 Approved - Searching Boatman</span>
+                                        <?php elseif ($tripStatus === 'Confirmed' && $hasBoat): ?>
+                                            <span class="badge bg-primary">⚓ Confirmed & Boat Assigned</span>
+                                        <?php elseif ($tripStatus === 'Completed'): ?>
+                                            <span class="badge bg-secondary">Completed</span>
+                                        <?php else: ?>
+                                            <span class="badge bg-outline-danger">Cancelled</span>
+                                        <?php endif; ?>
+                                    </td>
+
                                     <td class="small text-muted"><?= date('d M Y, h:i A', strtotime($b['created_at'])) ?></td>
                                 </tr>
                             <?php endforeach; ?>

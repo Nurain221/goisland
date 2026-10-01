@@ -2,30 +2,74 @@
 require_once '../includes/auth_check.php';
 check_role(['Admin']);
 
+require_once '../classes/Database.php';
+
+$database = new Database();
+$db = $database->connect();
+
+// Fetch pending counts for quick dashboard badges
+$pendingBoatsCount = 0;
+$pendingBookingsCount = 0;
+
+try {
+    $boatStmt = $db->query("SELECT COUNT(*) FROM boat_info WHERE BI_Status = 'Pending' OR BI_Status IS NULL");
+    if ($boatStmt) {
+        $pendingBoatsCount = $boatStmt->fetchColumn();
+    }
+
+    $bookingStmt = $db->query("SELECT COUNT(*) FROM bookings WHERE status = 'Pending'");
+    if ($bookingStmt) {
+        $pendingBookingsCount = $bookingStmt->fetchColumn();
+    }
+} catch (PDOException $e) {
+    // Fallback if table names or columns vary slightly
+}
+
 $pageTitle = "System Owner Dashboard";
 require_once '../includes/header.php';
 require_once '../includes/navbar.php';
 ?>
 
-<div class="container">
-    <h2 class="mb-4">Admin Control Panel</h2>
+<div class="container my-4">
+    <h2 class="mb-4 fw-bold">Admin Control Panel</h2>
 
     <div class="row g-4">
+        <!-- Booking Approvals Card -->
         <div class="col-md-6">
-            <div class="card shadow-sm border-warning">
-                <div class="card-body">
-                    <h5 class="card-title fw-bold text-warning">Pending Booking Approvals</h5>
-                    <p class="card-text">Review passenger counts, schedules, and outstanding balances before approving trips.</p>
-                    <a href="../admin/approve_bookings.php" class="btn btn-outline-warning">Review Bookings</a>
+            <div class="card shadow-sm border-warning h-100">
+                <div class="card-body d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h5 class="card-title fw-bold text-warning mb-0">Pending Booking Approvals</h5>
+                            <?php if ($pendingBookingsCount > 0): ?>
+                                <span class="badge bg-warning text-dark rounded-pill"><?= $pendingBookingsCount ?> Pending</span>
+                            <?php endif; ?>
+                        </div>
+                        <p class="card-text text-muted">Review passenger counts, schedules, and outstanding balances before approving trips.</p>
+                    </div>
+                    <div class="mt-3">
+                        <a href="../admin/approve_bookings.php" class="btn btn-outline-warning w-100 fw-semibold">Review Bookings</a>
+                    </div>
                 </div>
             </div>
         </div>
+
+        <!-- Vessel & Boatman Approvals Card -->
         <div class="col-md-6">
-            <div class="card shadow-sm border-info">
-                <div class="card-body">
-                    <h5 class="card-title fw-bold text-info">Pending Boatman Approvals</h5>
-                    <p class="card-text">Verify newly registered boatmen credentials, seaman licenses, and boat capacities.</p>
-                    <a href="../admin/approve_boatmen.php" class="btn btn-outline-info">Review Boatmen</a>
+            <div class="card shadow-sm border-info h-100">
+                <div class="card-body d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <h5 class="card-title fw-bold text-info mb-0">Marine Vessel & Boatman Approvals</h5>
+                            <?php if ($pendingBoatsCount > 0): ?>
+                                <span class="badge bg-info text-dark rounded-pill"><?= $pendingBoatsCount ?> Pending</span>
+                            <?php endif; ?>
+                        </div>
+                        <p class="card-text text-muted">Verify newly registered boat profiles, seaman numbers, passenger capacities, and engine specs.</p>
+                    </div>
+                    <div class="mt-3">
+                        <a href="../admin/manage_boats.php" class="btn btn-outline-info w-100 fw-semibold">Review Vessels & Boatmen</a>
+                    </div>
                 </div>
             </div>
         </div>
