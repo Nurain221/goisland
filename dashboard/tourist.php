@@ -30,6 +30,24 @@ require_once '../includes/navbar.php';
         </div>
     <?php endif; ?>
 
+    <?php if (isset($_GET['cancel'])): ?>
+        <?php
+            $cancelNotices = [
+                'cancelled' => ['success', 'Booking cancelled successfully.'],
+                'contact_admin' => ['warning', 'Please contact admin.'],
+                'not_found' => ['danger', 'Booking not found.'],
+                'closed' => ['danger', 'This booking can no longer be cancelled.'],
+                'invalid' => ['danger', 'Invalid booking.'],
+                'failed' => ['danger', 'Booking could not be cancelled.']
+            ];
+            $cancelNotice = $cancelNotices[$_GET['cancel']] ?? ['danger', 'Booking cancellation failed.'];
+        ?>
+        <div class="alert alert-<?= $cancelNotice[0] ?> alert-dismissible fade show" role="alert">
+            <?= htmlspecialchars($cancelNotice[1]) ?>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    <?php endif; ?>
+
     <div class="card shadow-sm border-0">
         <div class="card-header bg-dark text-white py-3">
             <h5 class="mb-0 fw-bold">Booking History</h5>
@@ -46,6 +64,7 @@ require_once '../includes/navbar.php';
                                 <th>Admin Approval</th>
                                 <th>Trip / Boat Status</th>
                                 <th>Created On</th>
+                                <th class="text-end">Action</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -73,7 +92,11 @@ require_once '../includes/navbar.php';
 
                                     <!-- Overall Trip & Boat Status Column -->
                                     <td>
-                                        <?php if ($adminStatus === 'Pending'): ?>
+                                        <?php if ($tripStatus === 'Cancelled'): ?>
+                                            <span class="badge bg-danger">Cancelled</span>
+                                        <?php elseif ($tripStatus === 'Completed'): ?>
+                                            <span class="badge bg-secondary">Completed</span>
+                                        <?php elseif ($adminStatus === 'Pending'): ?>
                                             <span class="text-muted small">Pending Review</span>
                                         <?php elseif ($adminStatus === 'Rejected'): ?>
                                             <span class="text-muted small">N/A</span>
@@ -81,14 +104,22 @@ require_once '../includes/navbar.php';
                                             <span class="badge bg-info text-dark">🌊 Approved - Searching Boatman</span>
                                         <?php elseif ($tripStatus === 'Confirmed' && $hasBoat): ?>
                                             <span class="badge bg-primary">⚓ Confirmed & Boat Assigned</span>
-                                        <?php elseif ($tripStatus === 'Completed'): ?>
-                                            <span class="badge bg-secondary">Completed</span>
                                         <?php else: ?>
-                                            <span class="badge bg-outline-danger">Cancelled</span>
+                                            <span class="badge bg-secondary">Cancelled</span>
                                         <?php endif; ?>
                                     </td>
 
                                     <td class="small text-muted"><?= date('d M Y, h:i A', strtotime($b['created_at'])) ?></td>
+                                    <td class="text-end">
+                                        <?php if ($tripStatus !== 'Cancelled' && $tripStatus !== 'Completed'): ?>
+                                            <form action="../booking/cancel.php" method="POST" class="d-inline" onsubmit="return confirm('Cancel this trip booking?');">
+                                                <input type="hidden" name="booking_id" value="<?= (int)$b['booking_id'] ?>">
+                                                <button type="submit" class="btn btn-sm btn-outline-danger">Cancel Trip</button>
+                                            </form>
+                                        <?php else: ?>
+                                            <span class="text-muted small">Unavailable</span>
+                                        <?php endif; ?>
+                                    </td>
                                 </tr>
                             <?php endforeach; ?>
                         </tbody>

@@ -54,6 +54,21 @@ require_once '../includes/navbar.php';
             </div>
         </div>
 
+        <!-- Water Sports Activities Card -->
+        <div class="col-md-6">
+            <div class="card shadow-sm border-primary h-100">
+                <div class="card-body d-flex flex-column justify-content-between">
+                    <div>
+                        <h5 class="card-title fw-bold text-primary mb-2">Water Sports Activities</h5>
+                        <p class="card-text text-muted">Create activities such as Banana Boat and Kayaking, manage descriptions, availability, and fixed prices.</p>
+                    </div>
+                    <div class="mt-3">
+                        <a href="../admin/manage_activities.php" class="btn btn-outline-primary w-100 fw-semibold">Manage Activities &amp; Pricing</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Vessel & Boatman Approvals Card -->
         <div class="col-md-6">
             <div class="card shadow-sm border-info h-100">

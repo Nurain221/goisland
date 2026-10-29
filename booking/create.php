@@ -10,7 +10,16 @@ require_once '../classes/Booking.php';
 $errors = [];
 $success = '';
 
+if (empty($_SESSION['booking_form_token'])) {
+    $_SESSION['booking_form_token'] = bin2hex(random_bytes(32));
+}
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $submittedToken = $_POST['booking_token'] ?? '';
+    if (!hash_equals($_SESSION['booking_form_token'], $submittedToken)) {
+        $errors[] = "This booking form has already been submitted. Refresh the page before trying again.";
+    }
+
     $bookingDate = $_POST['b_date'] ?? '';
     $passengerCount = filter_input(INPUT_POST, 'b_passengercount', FILTER_VALIDATE_INT);
     $passengersRaw = $_POST['passengers'] ?? [];
@@ -46,6 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ];
         }
 
+        unset($_SESSION['booking_form_token']);
         $res = $bookingObj->createBooking($_SESSION['user_id'], $bookingDate, $passengerCount, $sanitizedPassengers);
 
         if ($res['success']) {
@@ -83,6 +93,7 @@ require_once '../includes/navbar.php';
                     <?php endif; ?>
 
                     <form action="create.php" method="POST" id="bookingForm">
+                        <input type="hidden" name="booking_token" value="<?= htmlspecialchars($_SESSION['booking_form_token']) ?>">
                         
                         <!-- Step 1: Trip Details -->
                         <h5 class="fw-bold text-primary mb-3">1. Trip Information</h5>
@@ -111,7 +122,7 @@ require_once '../includes/navbar.php';
                             
                             <div id="passengerCardsContainer"></div>
 
-                            <button type="submit" class="btn btn-success btn-lg w-100 fw-bold mt-3 py-2">Submit Booking Request</button>
+                            <button type="submit" id="submitBookingButton" class="btn btn-success btn-lg w-100 fw-bold mt-3 py-2">Submit Booking Request</button>
                         </div>
 
                     </form>
@@ -128,6 +139,16 @@ document.addEventListener('DOMContentLoaded', function() {
     const passengerSelect = document.getElementById('passengerCountSelect');
     const manifestSection = document.getElementById('manifestSection');
     const container = document.getElementById('passengerCardsContainer');
+    const bookingForm = document.getElementById('bookingForm');
+    const submitButton = document.getElementById('submitBookingButton');
+
+    bookingForm.addEventListener('submit', function() {
+        if (!bookingForm.checkValidity()) {
+            return;
+        }
+        submitButton.disabled = true;
+        submitButton.textContent = 'Submitting Booking...';
+    });
 
     passengerSelect.addEventListener('change', function() {
         const count = parseInt(this.value);

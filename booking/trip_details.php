@@ -1,0 +1,185 @@
+<?php
+require_once '../includes/auth_check.php';
+check_role(['Tourist', 'Agent']);
+require_once '../classes/Database.php';
+require_once '../classes/Booking.php';
+require_once '../classes/WaterSportActivity.php';
+
+$database = new Database();
+$db = $database->connect();
+$bookingObj = new Booking($db);
+$activeBookings = $bookingObj->getActiveConfirmedBookings($_SESSION['user_id']);
+$error = '';
+$success = '';
+
+$pageTitle = 'Trip Itinerary & Activities';
+require_once '../includes/header.php';
+require_once '../includes/navbar.php';
+
+if (!$activeBookings):
+?>
+<div class="container my-4">
+    <div class="alert alert-warning shadow-sm" role="alert">
+        <h4 class="alert-heading">Active trip access required</h4>
+        <p class="mb-0">The activity itinerary and add-on catalogue are available only when your booking has been approved by admin and a boat has been assigned.</p>
+    </div>
+    <a href="<?= $_SESSION['role_name'] === 'Agent' ? '../dashboard/agent.php' : '../dashboard/tourist.php' ?>" class="btn btn-outline-secondary">Back to Bookings</a>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+<?php
+exit;
+endif;
+
+$requestedBookingId = filter_input(INPUT_POST, 'booking_id', FILTER_VALIDATE_INT);
+if (!$requestedBookingId) {
+    $requestedBookingId = filter_input(INPUT_GET, 'booking_id', FILTER_VALIDATE_INT);
+}
+
+if ($requestedBookingId) {
+    $activeBooking = $bookingObj->getActiveConfirmedBooking($_SESSION['user_id'], $requestedBookingId);
+} else {
+    $activeBooking = $activeBookings[0];
+}
+
+if (!$activeBooking) {
+    $activeBooking = $activeBookings[0];
+}
+
+$activityObj = new WaterSportActivity($db);
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $quantities = [];
+    foreach ($_POST['activities'] ?? [] as $activityId => $quantity) {
+        $quantities[(int)$activityId] = max(0, (int)$quantity);
+    }
+    $result = $activityObj->saveAddOns((int)$activeBooking['booking_id'], $activeBooking['b_date'], $quantities);
+    if ($result['success']) {
+        $success = 'Activities saved. Add-on total is RM ' . number_format($result['total'], 2) . '.';
+        $activeBooking['b_totaloutstandingbalance'] = $result['total'];
+    } else {
+        $error = $result['message'];
+    }
+}
+
+$activities = $activityObj->getAvailable($activeBooking['b_date']);
+$selections = $activityObj->getBookingSelections((int)$activeBooking['booking_id']);
+
+$itinerary = [
+    ['08:00 AM', 'Departure & safety briefing', 'Meet at the jetty and receive safety instructions.'],
+    ['09:00 AM', 'Island hopping', 'Visit the scheduled island stop.'],
+    ['11:00 AM', 'Fishing session', 'Guided fishing activity.'],
+    ['12:30 PM', 'Lunch', 'Scheduled island lunch stop.'],
+    ['02:00 PM', 'Water sports activities', 'Banana boat, kayaking, or selected add-on activities.'],
+    ['04:00 PM', 'Return to jetty', 'Board the assigned boat for the return journey.']
+];
+?>
+<div class="container my-4">
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+        <div>
+            <h2 class="fw-bold mb-1">Trip Itinerary &amp; Activity Catalogue</h2>
+            <p class="text-muted mb-0">Select a confirmed trip to view its itinerary and activities.</p>
+        </div>
+    </div>
+
+    <?php if ($success): ?><div class="alert alert-success"><?= htmlspecialchars($success) ?></div><?php endif; ?>
+    <?php if ($error): ?><div class="alert alert-danger"><?= htmlspecialchars($error) ?></div><?php endif; ?>
+
+    <form method="GET" class="card border-0 shadow-sm mb-4">
+        <div class="card-body d-flex flex-wrap align-items-end gap-3">
+            <div class="flex-grow-1" style="max-width: 420px;">
+                <label class="form-label fw-semibold" for="booking_id">Trip date / booking</label>
+                <select class="form-select" id="booking_id" name="booking_id" onchange="this.form.submit()">
+                    <?php foreach ($activeBookings as $booking): ?>
+                        <option value="<?= (int)$booking['booking_id'] ?>" <?= (int)$booking['booking_id'] === (int)$activeBooking['booking_id'] ? 'selected' : '' ?>>
+                            <?= date('d M Y', strtotime($booking['b_date'])) ?> - #<?= str_pad((int)$booking['booking_id'], 4, '0', STR_PAD_LEFT) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            </div>
+            <div>
+                <span class="badge bg-primary">Current outstanding: RM <?= number_format((float)$activeBooking['b_totaloutstandingbalance'], 2) ?></span>
+            </div>
+        </div>
+    </form>
+
+    <div class="row g-4">
+        <div class="col-lg-5">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-primary text-white fw-bold">Standard Trip Itinerary</div>
+                <div class="card-body">
+                    <?php foreach ($itinerary as $index => $stop): ?>
+                        <div class="d-flex gap-3 pb-3">
+                            <div class="text-primary fw-bold" style="min-width: 85px;"><?= htmlspecialchars($stop[0]) ?></div>
+                            <div>
+                                <h6 class="fw-bold mb-1"><?= htmlspecialchars($stop[1]) ?></h6>
+                                <p class="small text-muted mb-0"><?= htmlspecialchars($stop[2]) ?></p>
+                            </div>
+                        </div>
+                    <?php endforeach; ?>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-lg-7">
+            <div class="card border-0 shadow-sm h-100">
+                <div class="card-header bg-dark text-white fw-bold">Available Water Sports Activities</div>
+                <div class="card-body">
+                    <?php if (!$activities): ?>
+                        <p class="text-muted mb-0">No activity add-ons are available for this trip date.</p>
+                    <?php else: ?>
+                        <form method="POST" id="activityAddOnForm">
+                            <input type="hidden" name="booking_id" value="<?= (int)$activeBooking['booking_id'] ?>">
+                            <div class="row g-3">
+                                <?php foreach ($activities as $activity): ?>
+                                    <?php $activityId = (int)$activity['ActivityID']; ?>
+                                    <div class="col-md-6">
+                                        <div class="border rounded p-3 h-100">
+                                            <h5 class="fw-bold mb-2"><?= htmlspecialchars($activity['A_name']) ?></h5>
+                                            <div class="text-primary fw-bold mb-2">RM <span><?= number_format((float)$activity['A_price'], 2) ?></span></div>
+                                            <input type="hidden" class="activity-price" value="<?= htmlspecialchars($activity['A_price']) ?>">
+                                            <label class="form-label small" for="activity-<?= $activityId ?>">Tickets / persons</label>
+                                            <input class="form-control activity-quantity" type="number" id="activity-<?= $activityId ?>" name="activities[<?= $activityId ?>]" min="0" max="<?= (int)$activity['A_dailyLimit'] ?>" value="<?= (int)($selections[$activityId] ?? 0) ?>">
+                                            <small class="text-muted">Daily limit: <?= (int)$activity['A_dailyLimit'] ?></small>
+                                        </div>
+                                    </div>
+                                <?php endforeach; ?>
+                            </div>
+                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                                <strong>Add-on total: RM <span id="activityTotal">0.00</span></strong>
+                                <button type="submit" class="btn btn-success">Save Selected Activities</button>
+                            </div>
+                        </form>
+                    <?php endif; ?>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const form = document.getElementById('activityAddOnForm');
+    const totalElement = document.getElementById('activityTotal');
+    if (!form || !totalElement) return;
+
+    function updateTotal() {
+        let total = 0;
+        form.querySelectorAll('.activity-quantity').forEach(function (quantityInput) {
+            const card = quantityInput.closest('.border');
+            const price = parseFloat(card.querySelector('.activity-price').value) || 0;
+            const quantity = Math.max(0, parseInt(quantityInput.value, 10) || 0);
+            total += price * quantity;
+        });
+        totalElement.textContent = total.toFixed(2);
+    }
+
+    form.querySelectorAll('.activity-quantity').forEach(function (input) {
+        input.addEventListener('input', updateTotal);
+    });
+    updateTotal();
+});
+</script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

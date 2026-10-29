@@ -70,5 +70,78 @@ class Booking {
         $stmt->execute([':user_id' => $userId]);
         return $stmt->fetchAll();
     }
+
+    public function cancelBooking($bookingId, $userId) {
+        $sql = "SELECT booking_id, b_date, b_status, b_admin_approval
+                FROM bookings
+                WHERE booking_id = :booking_id AND user_id = :user_id";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([
+            ':booking_id' => $bookingId,
+            ':user_id' => $userId
+        ]);
+        $booking = $stmt->fetch();
+
+        if (!$booking) {
+            return ['success' => false, 'message' => 'Booking not found.', 'code' => 'not_found'];
+        }
+
+        if (in_array($booking['b_status'], ['Cancelled', 'Completed'], true)) {
+            return ['success' => false, 'message' => 'This booking can no longer be cancelled.', 'code' => 'closed'];
+        }
+
+        $departure = strtotime($booking['b_date'] . ' 00:00:00');
+        if ($departure === false || time() >= $departure) {
+            return ['success' => false, 'message' => 'Please contact admin.', 'code' => 'contact_admin'];
+        }
+
+        $update = "UPDATE bookings
+                   SET b_status = 'Cancelled', b_admin_approval = 'Cancelled'
+                   WHERE booking_id = :booking_id AND user_id = :user_id
+                     AND b_status NOT IN ('Cancelled', 'Completed')";
+        $updateStmt = $this->db->prepare($update);
+        $updated = $updateStmt->execute([
+            ':booking_id' => $bookingId,
+            ':user_id' => $userId
+        ]);
+
+        if (!$updated || $updateStmt->rowCount() === 0) {
+            return ['success' => false, 'message' => 'Booking could not be cancelled.', 'code' => 'failed'];
+        }
+
+        return ['success' => true, 'message' => 'Booking cancelled successfully.', 'code' => 'cancelled'];
+    }
+
+    public function getActiveConfirmedBookings($userId) {
+        $sql = "SELECT * FROM bookings
+                WHERE user_id = :user_id
+                  AND b_admin_approval = 'Approved'
+                  AND b_status = 'Confirmed'
+                  AND boat_id IS NOT NULL
+                  AND b_date >= CURDATE()
+                ORDER BY b_date ASC, booking_id ASC";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([':user_id' => $userId]);
+        return $stmt->fetchAll();
+    }
+
+    public function getActiveConfirmedBooking($userId, $bookingId = null) {
+        if ($bookingId === null) {
+            $bookings = $this->getActiveConfirmedBookings($userId);
+            return $bookings[0] ?? false;
+        }
+
+        $sql = "SELECT * FROM bookings
+                WHERE user_id = :user_id
+                  AND booking_id = :booking_id
+                  AND b_admin_approval = 'Approved'
+                  AND b_status = 'Confirmed'
+                  AND boat_id IS NOT NULL
+                  AND b_date >= CURDATE()
+                LIMIT 1";
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute([':user_id' => $userId, ':booking_id' => $bookingId]);
+        return $stmt->fetch();
+    }
 }
 ?>
