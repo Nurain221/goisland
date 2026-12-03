@@ -1,0 +1,3 @@
+<?php
+
+define('ADMIN_WHATSAPP_NUMBER', '60135746403');

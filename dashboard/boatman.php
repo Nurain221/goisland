@@ -8,7 +8,14 @@ require_once '../classes/Boat.php';
 
 $database = new Database();
 $db = $database->connect();
+$db->exec("SET time_zone = '+08:00'");
 $boatObj = new Boat($db);
+$tripTimezone = new DateTimeZone('Asia/Kuala_Lumpur');
+$now = new DateTimeImmutable('now', $tripTimezone);
+$todayDate = $now->format('Y-m-d');
+$acceptanceStartDate = $now->format('H:i:s') >= '09:00:00'
+    ? $now->modify('+1 day')->format('Y-m-d')
+    : $todayDate;
 
 $msg = '';
 $boat = $boatObj->getBoatByUserId($_SESSION['user_id']);
@@ -38,35 +45,56 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accept_booking_id']))
     if (!$boatId) {
         $msg = "Error: No valid boat associated with your profile.";
     } else {
-        // 1. Get the target trip's date
-        $stmtTrip = $db->prepare("SELECT b_date FROM bookings WHERE booking_id = :booking_id");
+        $stmtTrip = $db->prepare("
+            SELECT b_date
+            FROM bookings
+            WHERE booking_id = :booking_id
+              AND b_admin_approval = 'Approved'
+              AND (boat_id IS NULL OR boat_id = 0)
+              AND (b_status IS NULL OR b_status = '' OR b_status = 'Pending')
+        ");
         $stmtTrip->execute([':booking_id' => $bookingId]);
         $targetTrip = $stmtTrip->fetch();
 
         if ($targetTrip) {
             $tripDate = $targetTrip['b_date'];
+            $tripStart = DateTimeImmutable::createFromFormat('!Y-m-d', $tripDate, $tripTimezone);
+            $acceptanceDeadline = $tripStart ? $tripStart->setTime(9, 0) : false;
 
-            // 2. Prevent selection if boat is ALREADY OCCUPIED on this date
-            $stmtCheck = $db->prepare("SELECT COUNT(*) FROM bookings WHERE boat_id = :boat_id AND b_date = :trip_date AND b_status = 'Confirmed'");
-            $stmtCheck->execute([':boat_id' => $boatId, ':trip_date' => $tripDate]);
-
-            if ($stmtCheck->fetchColumn() > 0) {
-                $msg = "⚠️ Your boat is already occupied on $tripDate! You cannot take another trip on this date.";
+            if ($acceptanceDeadline === false || $now >= $acceptanceDeadline) {
+                $msg = "This trip can only be accepted before 9:00 AM Malaysia time on the trip date.";
             } else {
-                // 3. Assign boat to this trip and update booking status to Confirmed
-                $stmtAssign = $db->prepare("UPDATE bookings SET boat_id = :boat_id, b_status = 'Confirmed' WHERE booking_id = :booking_id");
-                if ($stmtAssign->execute([':boat_id' => $boatId, ':booking_id' => $bookingId])) {
-                    $msg = "✅ Trip #BK-" . str_pad($bookingId, 4, '0', STR_PAD_LEFT) . " confirmed for $tripDate! Your boat status is now Occupied for this date.";
+                // Prevent selection if boat is already occupied on this date.
+                $stmtCheck = $db->prepare("SELECT COUNT(*) FROM bookings WHERE boat_id = :boat_id AND b_date = :trip_date AND b_status = 'Confirmed'");
+                $stmtCheck->execute([':boat_id' => $boatId, ':trip_date' => $tripDate]);
+
+                if ($stmtCheck->fetchColumn() > 0) {
+                    $msg = "⚠️ Your boat is already occupied on $tripDate! You cannot take another trip on this date.";
                 } else {
-                    $msg = "Failed to accept trip assignment.";
+                    $stmtAssign = $db->prepare("
+                        UPDATE bookings
+                        SET boat_id = :boat_id, b_status = 'Confirmed'
+                        WHERE booking_id = :booking_id
+                          AND b_admin_approval = 'Approved'
+                          AND (boat_id IS NULL OR boat_id = 0)
+                          AND (b_status IS NULL OR b_status = '' OR b_status = 'Pending')
+                          AND TIMESTAMP(DATE(b_date), '09:00:00') > CURRENT_TIMESTAMP
+                    ");
+                    $stmtAssign->execute([':boat_id' => $boatId, ':booking_id' => $bookingId]);
+                    if ($stmtAssign->rowCount() > 0) {
+                        $msg = "✅ Trip #BK-" . str_pad($bookingId, 4, '0', STR_PAD_LEFT) . " confirmed for $tripDate! Your boat status is now Occupied for this date.";
+                    } else {
+                        $msg = "This trip is no longer available to accept.";
+                    }
                 }
             }
+        } else {
+            $msg = "This trip is no longer available to accept.";
         }
     }
 }
 
 $status = $boat['bi_status'] ?? 'Pending';
-$todayDate = date('Y-m-d');
 
 // Check if vessel is occupied TODAY
 $isOccupiedToday = false;
@@ -81,6 +109,7 @@ $openTrips = [];
 if ($status === 'Available' && $boatId) {
     $query = "SELECT * FROM bookings 
               WHERE b_admin_approval = 'Approved' 
+              AND b_date >= :acceptance_start_date
               AND (boat_id IS NULL OR boat_id = 0) 
               AND (b_status IS NULL OR b_status = '' OR b_status = 'Pending') 
               AND b_date NOT IN (
@@ -89,7 +118,10 @@ if ($status === 'Available' && $boatId) {
               ORDER BY b_date ASC";
     
     $stmt = $db->prepare($query);
-    $stmt->execute([':boat_id' => $boatId]);
+    $stmt->execute([
+        ':boat_id' => $boatId,
+        ':acceptance_start_date' => $acceptanceStartDate,
+    ]);
     $openTrips = $stmt->fetchAll();
 }
 
@@ -177,12 +209,13 @@ require_once '../includes/navbar.php';
                                 <th>Outstanding Balance</th>
                                 <th>Booking Status</th>
                                 <th>Boat Status</th>
+                                <th class="text-end">Manifest</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if (empty($myConfirmedTrips)): ?>
                                 <tr>
-                                    <td colspan="6" class="text-center py-3 text-muted">No accepted trips yet. Select from available trips below.</td>
+                                    <td colspan="7" class="text-center py-3 text-muted">No accepted trips yet. Select from available trips below.</td>
                                 </tr>
                             <?php else: ?>
                                 <?php foreach ($myConfirmedTrips as $mt): ?>
@@ -193,6 +226,7 @@ require_once '../includes/navbar.php';
                                         <td>RM <?= number_format($mt['b_totaloutstandingbalance'], 2) ?></td>
                                         <td><span class="badge bg-success">Confirmed</span></td>
                                         <td><span class="badge bg-info text-dark">⚓ Occupied</span></td>
+                                        <td class="text-end"><a target="_blank" class="btn btn-sm btn-outline-primary" href="../reports/passenger_manifest.php?booking_id=<?= (int)$mt['booking_id'] ?>">Print / Save PDF</a></td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>
@@ -206,6 +240,9 @@ require_once '../includes/navbar.php';
         <div class="card border-0 shadow-sm">
             <div class="card-header bg-dark text-white py-3">
                 <h5 class="card-title fw-bold mb-0">🌊 Available Open Trips</h5>
+            </div>
+            <div class="card-body border-bottom py-2 text-muted small">
+                Trips can be accepted until 9:00 AM Malaysia time on the trip date.
             </div>
             <div class="card-body p-0">
                 <div class="table-responsive">

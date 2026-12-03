@@ -9,18 +9,44 @@ $database = new Database();
 $db = $database->connect();
 
 $msg = '';
+$msgType = 'info';
 
 // Handle Admin Action (Approve / Reject)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['booking_id'], $_POST['action'])) {
-    $bookingId = (int)$_POST['booking_id'];
-    $action = $_POST['action']; // 'Approved' or 'Rejected'
+    $bookingId = filter_input(INPUT_POST, 'booking_id', FILTER_VALIDATE_INT);
+    $action = $_POST['action'];
+    $rejectionReason = trim($_POST['rejection_reason'] ?? '');
 
-    if (in_array($action, ['Approved', 'Rejected'])) {
-        $stmt = $db->prepare("UPDATE bookings SET b_admin_approval = :admin_status WHERE booking_id = :booking_id");
-        if ($stmt->execute([':admin_status' => $action, ':booking_id' => $bookingId])) {
-            $msg = "Booking #BK-{$bookingId} marked as '{$action}' by Admin.";
+    if (!$bookingId || !in_array($action, ['Approved', 'Rejected'], true)) {
+        $msg = 'Invalid booking action.';
+        $msgType = 'danger';
+    } elseif ($action === 'Rejected' && $rejectionReason === '') {
+        $msg = 'Please provide a reason before rejecting this booking.';
+        $msgType = 'danger';
+    } elseif ($action === 'Rejected' && mb_strlen($rejectionReason, 'UTF-8') > 2000) {
+        $msg = 'The rejection reason must be 2000 characters or fewer.';
+        $msgType = 'danger';
+    } else {
+        $stmt = $db->prepare("
+            UPDATE bookings
+            SET b_admin_approval = :admin_status,
+                b_rejection_reason = :rejection_reason
+            WHERE booking_id = :booking_id
+              AND b_admin_approval = 'Pending'
+        ");
+        $stmt->execute([
+            ':admin_status' => $action,
+            ':rejection_reason' => $action === 'Rejected' ? $rejectionReason : null,
+            ':booking_id' => $bookingId,
+        ]);
+
+        if ($stmt->rowCount() > 0) {
+            $msg = $action === 'Rejected'
+                ? "Booking #BK-{$bookingId} rejected. The reason has been saved and will be shown to the tourist or agent."
+                : "Booking #BK-{$bookingId} approved.";
         } else {
-            $msg = "Failed to update admin approval status.";
+            $msg = "Booking #BK-{$bookingId} was not updated. It may no longer be pending approval.";
+            $msgType = 'warning';
         }
     }
 }
@@ -41,11 +67,11 @@ require_once '../includes/navbar.php';
 <div class="container my-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2 class="fw-bold">📋 Pending Booking Approvals</h2>
-        <a href="../admin/admin.php" class="btn btn-outline-secondary btn-sm">⬅ Back to Dashboard</a>
+        <a href="../dashboard/admin.php" class="btn btn-outline-secondary btn-sm">⬅ Back to Dashboard</a>
     </div>
 
     <?php if ($msg): ?>
-        <div class="alert alert-info alert-dismissible fade show" role="alert">
+        <div class="alert alert-<?= htmlspecialchars($msgType) ?> alert-dismissible fade show" role="alert">
             <?= htmlspecialchars($msg) ?>
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         </div>
@@ -89,7 +115,13 @@ require_once '../includes/navbar.php';
                                         <form action="approve_bookings.php" method="POST" class="d-inline">
                                             <input type="hidden" name="booking_id" value="<?= $bk['booking_id'] ?>">
                                             <button type="submit" name="action" value="Approved" class="btn btn-sm btn-success me-1">Approve Trip</button>
-                                            <button type="submit" name="action" value="Cancelled" class="btn btn-sm btn-outline-danger">Reject</button>
+                                            <button
+                                                type="button"
+                                                class="btn btn-sm btn-outline-danger"
+                                                data-bs-toggle="modal"
+                                                data-bs-target="#rejectBookingModal"
+                                                data-booking-id="<?= (int)$bk['booking_id'] ?>"
+                                            >Reject</button>
                                         </form>
                                     </td>
                                 </tr>
@@ -102,6 +134,53 @@ require_once '../includes/navbar.php';
     </div>
 </div>
 
+<div class="modal fade" id="rejectBookingModal" tabindex="-1" aria-labelledby="rejectBookingModalLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <form action="approve_bookings.php" method="POST" id="rejectBookingForm">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="rejectBookingModalLabel">Confirm booking rejection</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="booking_id" id="rejectBookingId">
+                    <input type="hidden" name="action" value="Rejected">
+                    <p>Are you sure you want to reject booking <strong id="rejectBookingNumber"></strong>?</p>
+                    <label for="rejectionReason" class="form-label">Reason for rejection</label>
+                    <textarea
+                        class="form-control"
+                        id="rejectionReason"
+                        name="rejection_reason"
+                        rows="4"
+                        maxlength="2000"
+                        required
+                        aria-describedby="rejectionReasonHelp"
+                    ></textarea>
+                    <div id="rejectionReasonHelp" class="form-text">This reason will be visible to the tourist or agent who made the booking.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep booking</button>
+                    <button type="submit" class="btn btn-danger">Confirm rejection</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+document.getElementById('rejectBookingModal').addEventListener('show.bs.modal', function (event) {
+    const bookingId = event.relatedTarget.getAttribute('data-booking-id');
+    document.getElementById('rejectBookingId').value = bookingId;
+    document.getElementById('rejectBookingNumber').textContent = '#BK-' + bookingId;
+    document.getElementById('rejectionReason').value = '';
+});
+
+document.getElementById('rejectBookingForm').addEventListener('submit', function (event) {
+    if (!window.confirm('Confirm rejection of this booking? The reason will be shared with the tourist or agent.')) {
+        event.preventDefault();
+    }
+});
+</script>
 </body>
 </html>

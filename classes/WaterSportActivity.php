@@ -29,6 +29,33 @@ class WaterSportActivity {
         return $stmt->fetchAll();
     }
 
+    public function getAvailableForBooking($tripDate, $bookingId) {
+        $activities = $this->getAvailable($tripDate);
+        $usedStmt = $this->db->prepare("
+            SELECT COALESCE(SUM(ao.AO_quantityBooked), 0)
+            FROM ActivityAddOn ao
+            JOIN bookings b ON b.booking_id = ao.booking_id
+            WHERE ao.ActivityID = :activity_id
+              AND b.b_date = :trip_date
+              AND b.booking_id != :booking_id
+              AND COALESCE(b.b_status, '') != 'Cancelled'
+              AND COALESCE(b.b_admin_approval, '') NOT IN ('Rejected', 'Cancelled')
+        ");
+
+        foreach ($activities as &$activity) {
+            $usedStmt->execute([
+                ':activity_id' => $activity['ActivityID'],
+                ':trip_date' => $tripDate,
+                ':booking_id' => $bookingId,
+            ]);
+            $usedByOtherBookings = (int)$usedStmt->fetchColumn();
+            $activity['available_slots'] = max(0, (int)$activity['A_dailyLimit'] - $usedByOtherBookings);
+        }
+        unset($activity);
+
+        return $activities;
+    }
+
     public function getById($activityId) {
         $stmt = $this->db->prepare("SELECT * FROM Activity WHERE ActivityID = :activity_id");
         $stmt->execute([':activity_id' => $activityId]);
@@ -166,7 +193,8 @@ class WaterSportActivity {
                                                 WHERE ao.ActivityID = :activity_id
                                                   AND b.b_date = :trip_date
                                                   AND b.booking_id != :booking_id
-                                                  AND b.b_status != 'Cancelled'");
+                                                  AND COALESCE(b.b_status, '') != 'Cancelled'
+                                                  AND COALESCE(b.b_admin_approval, '') NOT IN ('Rejected', 'Cancelled')");
                 $usedStmt->execute([
                     ':activity_id' => $activityId,
                     ':trip_date' => $tripDate,
@@ -190,14 +218,26 @@ class WaterSportActivity {
             $existingStmt = $this->db->prepare("SELECT COALESCE(SUM(AO_subtotal), 0)
                                                 FROM ActivityAddOn WHERE booking_id = :booking_id");
             $existingStmt->execute([':booking_id' => $bookingId]);
-            $total = (float)$existingStmt->fetchColumn();
+            $addonTotal = (float)$existingStmt->fetchColumn();
+
+            $bookingStmt = $this->db->prepare("SELECT b_booking_total
+                                               FROM bookings
+                                               WHERE booking_id = :booking_id");
+            $bookingStmt->execute([':booking_id' => $bookingId]);
+            $bookingTotal = (float)$bookingStmt->fetchColumn();
+            $total = $bookingTotal + $addonTotal;
 
             $balanceStmt = $this->db->prepare("UPDATE bookings
                                                SET b_totaloutstandingbalance = :total
                                                WHERE booking_id = :booking_id");
             $balanceStmt->execute([':total' => $total, ':booking_id' => $bookingId]);
             $this->db->commit();
-            return ['success' => true, 'total' => $total];
+            return [
+                'success' => true,
+                'booking_total' => $bookingTotal,
+                'addon_total' => $addonTotal,
+                'total' => $total,
+            ];
         } catch (Exception $e) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();

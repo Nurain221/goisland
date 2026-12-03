@@ -69,6 +69,20 @@ require_once '../includes/navbar.php';
             </div>
         </div>
 
+        <div class="col-md-6">
+            <div class="card shadow-sm border-success h-100">
+                <div class="card-body d-flex flex-column justify-content-between">
+                    <div>
+                        <h5 class="card-title fw-bold text-success mb-2">Booking Fares</h5>
+                        <p class="card-text text-muted">Set Malaysian and foreign visitor adult and child prices per passenger.</p>
+                    </div>
+                    <div class="mt-3">
+                        <a href="../admin/manage_booking_fares.php" class="btn btn-outline-success w-100 fw-semibold">Manage Booking Fares</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- Vessel & Boatman Approvals Card -->
         <div class="col-md-6">
             <div class="card shadow-sm border-info h-100">

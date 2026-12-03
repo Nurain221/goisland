@@ -13,13 +13,13 @@ $userName = $_SESSION['user_name'] ?? 'User';
       <ul class="navbar-navbar nav me-auto">
         
         <?php if ($role === 'Tourist'): ?>
-            <li class="nav-item"><a class="nav-link text-white" href="../dashboard/tourist.php">My Bookings</a></li>
+            <li class="nav-item"><a class="nav-link text-white" href="../dashboard/tourist.php">Bookings</a></li>
             <li class="nav-item"><a class="nav-link text-white" href="../booking/create.php">+ New Booking</a></li>
             <li class="nav-item"><a class="nav-link text-white" href="../booking/trip_details.php">Itinerary &amp; Activities</a></li>
             
         <?php elseif ($role === 'Agent'): ?>
-            <li class="nav-item"><a class="nav-link text-white" href="../dashboard/agent.php">Agent Portal</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../booking/create.php">+ Book for Client</a></li>
+            <li class="nav-item"><a class="nav-link text-white" href="../dashboard/agent.php">Bookings</a></li>
+            <li class="nav-item"><a class="nav-link text-white" href="../booking/create.php">+ New Booking</a></li>
             <li class="nav-item"><a class="nav-link text-white" href="../booking/trip_details.php">Itinerary &amp; Activities</a></li>
             <li class="nav-item"><a class="nav-link text-white" href="../agent/commission.php">Commissions & Ledger</a></li>
 
@@ -31,6 +31,7 @@ $userName = $_SESSION['user_name'] ?? 'User';
         <?php elseif ($role === 'Admin'): ?>
             <li class="nav-item"><a class="nav-link text-white" href="../dashboard/admin.php">Overview</a></li>
             <li class="nav-item"><a class="nav-link text-white" href="../admin/approve_bookings.php">Approve Bookings</a></li>
+            <li class="nav-item"><a class="nav-link text-white" href="../admin/manifests.php">Passenger Manifests</a></li>
             <li class="nav-item"><a class="nav-link text-white" href="../admin/manage_activities.php">Activities &amp; Pricing</a></li>
             <li class="nav-item"><a class="nav-link text-white" href="../admin/approve_boatmen.php">Approve Boatmen</a></li>
             <li class="nav-item"><a class="nav-link text-white" href="../admin/reports.php">System Reports</a></li>
@@ -39,6 +40,7 @@ $userName = $_SESSION['user_name'] ?? 'User';
       </ul>
       <div class="d-flex align-items-center text-light">
         <span class="me-3">Logged in as: <strong><?= htmlspecialchars($userName) ?></strong> (<?= htmlspecialchars($role) ?>)</span>
+        <a href="../profile.php" class="btn btn-outline-light btn-sm me-2">Profile</a>
         <a href="../auth/logout.php" class="btn btn-outline-danger btn-sm">Logout</a>
       </div>
     </div>

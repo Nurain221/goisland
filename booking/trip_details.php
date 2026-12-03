@@ -56,15 +56,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $result = $activityObj->saveAddOns((int)$activeBooking['booking_id'], $activeBooking['b_date'], $quantities);
     if ($result['success']) {
-        $success = 'Activities saved. Add-on total is RM ' . number_format($result['total'], 2) . '.';
-        $activeBooking['b_totaloutstandingbalance'] = $result['total'];
+        $success = 'Activities saved. Total booking amount is RM ' . number_format($result['total'], 2) . '.';
+        $bookingTotal = $result['booking_total'];
+        $addonTotal = $result['addon_total'];
+        $grandTotal = $result['total'];
     } else {
         $error = $result['message'];
     }
 }
 
-$activities = $activityObj->getAvailable($activeBooking['b_date']);
+$activities = $activityObj->getAvailableForBooking(
+    $activeBooking['b_date'],
+    (int)$activeBooking['booking_id']
+);
 $selections = $activityObj->getBookingSelections((int)$activeBooking['booking_id']);
+$addonTotalStmt = $db->prepare("SELECT COALESCE(SUM(AO_subtotal), 0) FROM ActivityAddOn WHERE booking_id = :booking_id");
+$addonTotalStmt->execute([':booking_id' => $activeBooking['booking_id']]);
+$addonTotal = (float)$addonTotalStmt->fetchColumn();
+$bookingTotal = (float)$activeBooking['b_booking_total'];
+$grandTotal = (float)$activeBooking['b_totaloutstandingbalance'];
 
 $itinerary = [
     ['08:00 AM', 'Departure & safety briefing', 'Meet at the jetty and receive safety instructions.'],
@@ -98,8 +108,10 @@ $itinerary = [
                     <?php endforeach; ?>
                 </select>
             </div>
-            <div>
-                <span class="badge bg-primary">Current outstanding: RM <?= number_format((float)$activeBooking['b_totaloutstandingbalance'], 2) ?></span>
+            <div class="d-flex flex-wrap gap-2">
+                <span class="badge bg-secondary">Booking fares: RM <?= number_format($bookingTotal, 2) ?></span>
+                <span class="badge bg-info text-dark">Activities: RM <?= number_format($addonTotal, 2) ?></span>
+                <span class="badge bg-primary">Total booking amount: RM <?= number_format($grandTotal, 2) ?></span>
             </div>
         </div>
     </form>
@@ -133,15 +145,36 @@ $itinerary = [
                             <input type="hidden" name="booking_id" value="<?= (int)$activeBooking['booking_id'] ?>">
                             <div class="row g-3">
                                 <?php foreach ($activities as $activity): ?>
-                                    <?php $activityId = (int)$activity['ActivityID']; ?>
+                                    <?php
+                                        $activityId = (int)$activity['ActivityID'];
+                                        $selectedQuantity = (int)($selections[$activityId] ?? 0);
+                                        $availableSlots = (int)$activity['available_slots'];
+                                        $maxQuantity = max($availableSlots, $selectedQuantity);
+                                    ?>
                                     <div class="col-md-6">
-                                        <div class="border rounded p-3 h-100">
+                                        <div class="border rounded p-3 h-100 activity-card">
                                             <h5 class="fw-bold mb-2"><?= htmlspecialchars($activity['A_name']) ?></h5>
                                             <div class="text-primary fw-bold mb-2">RM <span><?= number_format((float)$activity['A_price'], 2) ?></span></div>
                                             <input type="hidden" class="activity-price" value="<?= htmlspecialchars($activity['A_price']) ?>">
                                             <label class="form-label small" for="activity-<?= $activityId ?>">Tickets / persons</label>
-                                            <input class="form-control activity-quantity" type="number" id="activity-<?= $activityId ?>" name="activities[<?= $activityId ?>]" min="0" max="<?= (int)$activity['A_dailyLimit'] ?>" value="<?= (int)($selections[$activityId] ?? 0) ?>">
-                                            <small class="text-muted">Daily limit: <?= (int)$activity['A_dailyLimit'] ?></small>
+                                            <input
+                                                class="form-control activity-quantity"
+                                                type="number"
+                                                id="activity-<?= $activityId ?>"
+                                                name="activities[<?= $activityId ?>]"
+                                                min="0"
+                                                max="<?= $maxQuantity ?>"
+                                                value="<?= $selectedQuantity ?>"
+                                                data-available-slots="<?= $availableSlots ?>"
+                                                data-current-selection="<?= $selectedQuantity ?>"
+                                            >
+                                            <small class="text-muted d-block mt-1">
+                                                <span class="activity-slots-left" aria-live="polite"><?= max(0, $availableSlots - $selectedQuantity) ?></span>
+                                                slots available to add for this trip
+                                            </small>
+                                            <?php if ($selectedQuantity > $availableSlots): ?>
+                                                <small class="text-danger">Current selection is above remaining capacity. Reduce it to save.</small>
+                                            <?php endif; ?>
                                         </div>
                                     </div>
                                 <?php endforeach; ?>
@@ -170,6 +203,13 @@ document.addEventListener('DOMContentLoaded', function () {
             const price = parseFloat(card.querySelector('.activity-price').value) || 0;
             const quantity = Math.max(0, parseInt(quantityInput.value, 10) || 0);
             total += price * quantity;
+            const selected = Math.max(0, parseInt(quantityInput.value, 10) || 0);
+            const availableForBooking = parseInt(quantityInput.dataset.availableSlots, 10) || 0;
+            const currentSelection = parseInt(quantityInput.dataset.currentSelection, 10) || 0;
+            const maxQuantity = Math.max(availableForBooking, currentSelection);
+            const remaining = Math.max(0, maxQuantity - selected);
+            card.querySelector('.activity-slots-left').textContent = remaining;
+            quantityInput.max = maxQuantity;
         });
         totalElement.textContent = total.toFixed(2);
     }

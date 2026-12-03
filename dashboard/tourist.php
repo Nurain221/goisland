@@ -5,6 +5,7 @@ check_role(['Tourist']);
 
 require_once '../classes/Database.php';
 require_once '../classes/Booking.php';
+require_once '../config/app.php';
 
 $database = new Database();
 $db = $database->connect();
@@ -20,7 +21,7 @@ require_once '../includes/navbar.php';
 <div class="container my-4">
     <div class="d-flex justify-content-between align-items-center mb-4">
         <h2 class="fw-bold">My Island Trips & Bookings</h2>
-        <a href="../booking/create.php" class="btn btn-primary fw-bold">+ New Booking Request</a>
+        <a href="../booking/create.php" class="btn btn-primary fw-bold">+ New Booking</a>
     </div>
 
     <?php if (isset($_GET['status']) && $_GET['status'] === 'booked'): ?>
@@ -32,18 +33,28 @@ require_once '../includes/navbar.php';
 
     <?php if (isset($_GET['cancel'])): ?>
         <?php
+            $cancelCode = $_GET['cancel'];
             $cancelNotices = [
                 'cancelled' => ['success', 'Booking cancelled successfully.'],
-                'contact_admin' => ['warning', 'Please contact admin.'],
+                'contact_admin' => ['warning', 'Cancellation is available only until the day before your trip. Since it is now the trip date, contact admin on WhatsApp for assistance.'],
+                'awaiting_approval' => ['warning', 'Only admin-approved bookings can be cancelled.'],
                 'not_found' => ['danger', 'Booking not found.'],
                 'closed' => ['danger', 'This booking can no longer be cancelled.'],
                 'invalid' => ['danger', 'Invalid booking.'],
                 'failed' => ['danger', 'Booking could not be cancelled.']
             ];
-            $cancelNotice = $cancelNotices[$_GET['cancel']] ?? ['danger', 'Booking cancellation failed.'];
+            $cancelNotice = $cancelNotices[$cancelCode] ?? ['danger', 'Booking cancellation failed.'];
         ?>
         <div class="alert alert-<?= $cancelNotice[0] ?> alert-dismissible fade show" role="alert">
             <?= htmlspecialchars($cancelNotice[1]) ?>
+            <?php if ($cancelCode === 'contact_admin'): ?>
+                <a
+                    class="alert-link"
+                    href="https://wa.me/<?= rawurlencode(ADMIN_WHATSAPP_NUMBER) ?>?text=<?= rawurlencode('Hello, I need help with cancelling a trip booking.') ?>"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                >Message admin on WhatsApp</a>
+            <?php endif; ?>
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
         </div>
     <?php endif; ?>
@@ -54,6 +65,7 @@ require_once '../includes/navbar.php';
         </div>
         <div class="card-body p-0">
             <?php if (!empty($myBookings)): ?>
+                <div class="px-3 pt-3 small text-muted">Select a booking row to view its passenger and activity summary.</div>
                 <div class="table-responsive">
                     <table class="table table-hover align-middle mb-0">
                         <thead class="table-light">
@@ -63,6 +75,7 @@ require_once '../includes/navbar.php';
                                 <th>Passengers</th>
                                 <th>Admin Approval</th>
                                 <th>Trip / Boat Status</th>
+                                <th>Total Booking Amount</th>
                                 <th>Created On</th>
                                 <th class="text-end">Action</th>
                             </tr>
@@ -74,7 +87,7 @@ require_once '../includes/navbar.php';
                                     $tripStatus  = $b['b_status'] ?? 'Pending';
                                     $hasBoat     = !empty($b['boat_id']) && $b['boat_id'] != 0;
                                 ?>
-                                <tr>
+                                <tr class="booking-summary-row" tabindex="0" role="button" data-summary-template="booking-summary-<?= (int)$b['booking_id'] ?>" aria-label="View summary for booking BK-<?= (int)$b['booking_id'] ?>">
                                     <td class="fw-bold">#BK-<?= str_pad($b['booking_id'], 4, '0', STR_PAD_LEFT) ?></td>
                                     <td><strong><?= date('d M Y', strtotime($b['b_date'])) ?></strong></td>
                                     <td><span class="badge bg-secondary"><?= htmlspecialchars($b['b_passengercount']) ?> Passenger(s)</span></td>
@@ -87,6 +100,9 @@ require_once '../includes/navbar.php';
                                             <span class="badge bg-success">Approved</span>
                                         <?php elseif ($adminStatus === 'Rejected'): ?>
                                             <span class="badge bg-danger">Rejected</span>
+                                            <?php if (!empty($b['b_rejection_reason'])): ?>
+                                                <div class="small text-danger mt-1"><strong>Reason:</strong> <?= nl2br(htmlspecialchars($b['b_rejection_reason'])) ?></div>
+                                            <?php endif; ?>
                                         <?php endif; ?>
                                     </td>
 
@@ -109,16 +125,26 @@ require_once '../includes/navbar.php';
                                         <?php endif; ?>
                                     </td>
 
+                                    <td class="fw-semibold">RM <?= number_format((float)$b['b_totaloutstandingbalance'], 2) ?></td>
                                     <td class="small text-muted"><?= date('d M Y, h:i A', strtotime($b['created_at'])) ?></td>
                                     <td class="text-end">
-                                        <?php if ($tripStatus !== 'Cancelled' && $tripStatus !== 'Completed'): ?>
-                                            <form action="../booking/cancel.php" method="POST" class="d-inline" onsubmit="return confirm('Cancel this trip booking?');">
-                                                <input type="hidden" name="booking_id" value="<?= (int)$b['booking_id'] ?>">
-                                                <button type="submit" class="btn btn-sm btn-outline-danger">Cancel Trip</button>
-                                            </form>
-                                        <?php else: ?>
-                                            <span class="text-muted small">Unavailable</span>
-                                        <?php endif; ?>
+                                        <div class="d-inline-flex flex-wrap justify-content-end gap-1">
+                                            <?php if ($adminStatus === 'Approved' && $tripStatus === 'Confirmed' && $hasBoat): ?>
+                                                <a href="../booking/trip_details.php?booking_id=<?= (int)$b['booking_id'] ?>" class="btn btn-sm btn-outline-primary">Itinerary &amp; Activities</a>
+                                            <?php endif; ?>
+                                            <?php if ($adminStatus === 'Rejected'): ?>
+                                                <a href="../booking/create.php" class="btn btn-sm btn-primary">Rebook</a>
+                                            <?php elseif ($adminStatus === 'Approved' && !in_array($tripStatus, ['Cancelled', 'Completed'], true)): ?>
+                                                <form action="../booking/cancel.php" method="POST" class="d-inline" onsubmit="return confirm('Cancel this trip booking?');">
+                                                    <input type="hidden" name="booking_id" value="<?= (int)$b['booking_id'] ?>">
+                                                    <button type="submit" class="btn btn-sm btn-outline-danger">Cancel Trip</button>
+                                                </form>
+                                            <?php elseif ($adminStatus === 'Pending'): ?>
+                                                <span class="text-muted small">Awaiting decision</span>
+                                            <?php elseif ($adminStatus !== 'Rejected'): ?>
+                                                <span class="text-muted small">Unavailable</span>
+                                            <?php endif; ?>
+                                        </div>
                                     </td>
                                 </tr>
                             <?php endforeach; ?>
@@ -136,5 +162,6 @@ require_once '../includes/navbar.php';
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<?php require '../includes/booking_summary_modal.php'; ?>
 </body>
 </html>

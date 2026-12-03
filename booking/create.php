@@ -7,6 +7,10 @@ check_role(['Tourist', 'Agent']);
 require_once '../classes/Database.php';
 require_once '../classes/Booking.php';
 
+$database = new Database();
+$db = $database->connect();
+$bookingObj = new Booking($db);
+$fareRates = $bookingObj->getFareRates();
 $errors = [];
 $success = '';
 
@@ -23,6 +27,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $bookingDate = $_POST['b_date'] ?? '';
     $passengerCount = filter_input(INPUT_POST, 'b_passengercount', FILTER_VALIDATE_INT);
     $passengersRaw = $_POST['passengers'] ?? [];
+    if (!is_array($passengersRaw)) {
+        $passengersRaw = [];
+    }
 
     // Basic Validation
     if (!$bookingDate || strtotime($bookingDate) < strtotime(date('Y-m-d'))) {
@@ -31,39 +38,54 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$passengerCount || $passengerCount < 1 || $passengerCount > 20) {
         $errors[] = "Passenger count must be between 1 and 20.";
     }
-    if (count($passengersRaw) !== $passengerCount) {
+    if ($passengerCount && count($passengersRaw) !== $passengerCount) {
         $errors[] = "Manifest details must be provided for all passengers.";
     }
 
     // Process Booking via OOP Model
     if (empty($errors)) {
-        $database = new Database();
-        $db = $database->connect();
-        $bookingObj = new Booking($db);
-
         // Clean & sanitize each passenger record
         $sanitizedPassengers = [];
-        foreach ($passengersRaw as $index => $p) {
+        foreach ($passengersRaw as $p) {
+            if (!is_array($p)) {
+                $errors[] = 'Invalid passenger details.';
+                continue;
+            }
+
+            $age = filter_var($p['age'] ?? null, FILTER_VALIDATE_INT);
+            if ($age === false || $age < 0 || $age > 120) {
+                $errors[] = 'Each passenger must have a valid age from 0 to 120.';
+                continue;
+            }
+
+            $nationality = trim($p['nationality'] ?? '');
+            if ($nationality === '') {
+                $errors[] = 'Nationality is required for every passenger.';
+                continue;
+            }
+
             $sanitizedPassengers[] = [
                 'p_fullname' => htmlspecialchars(trim($p['fullname'] ?? ''), ENT_QUOTES, 'UTF-8'),
                 'p_passportmykadno' => htmlspecialchars(trim($p['id_no'] ?? ''), ENT_QUOTES, 'UTF-8'),
-                'p_nationality' => htmlspecialchars(trim($p['nationality'] ?? 'Malaysian'), ENT_QUOTES, 'UTF-8'),
+                'p_nationality' => htmlspecialchars($nationality, ENT_QUOTES, 'UTF-8'),
+                'p_age' => $age,
                 'p_gender' => in_array($p['gender'] ?? '', ['Male', 'Female']) ? $p['gender'] : 'Male',
-                'p_category' => in_array($p['category'] ?? '', ['Adult', 'Child']) ? $p['category'] : 'Adult',
                 'p_emergencycontact' => htmlspecialchars(trim($p['contact'] ?? ''), ENT_QUOTES, 'UTF-8'),
                 'p_emergencycontactname' => htmlspecialchars(trim($p['contact_name'] ?? ''), ENT_QUOTES, 'UTF-8'),
             ];
         }
 
-        unset($_SESSION['booking_form_token']);
-        $res = $bookingObj->createBooking($_SESSION['user_id'], $bookingDate, $passengerCount, $sanitizedPassengers);
+        if (empty($errors)) {
+            unset($_SESSION['booking_form_token']);
+            $res = $bookingObj->createBooking($_SESSION['user_id'], $bookingDate, $passengerCount, $sanitizedPassengers);
 
-        if ($res['success']) {
-            $redirectPage = ($_SESSION['role_name'] === 'Agent') ? '../dashboard/agent.php' : '../dashboard/tourist.php';
-            header("Location: " . $redirectPage . "?status=booked");
-            exit;
-        } else {
-            $errors[] = $res['message'];
+            if ($res['success']) {
+                $redirectPage = ($_SESSION['role_name'] === 'Agent') ? '../dashboard/agent.php' : '../dashboard/tourist.php';
+                header("Location: " . $redirectPage . "?status=booked");
+                exit;
+            } else {
+                $errors[] = $res['message'];
+            }
         }
     }
 }
@@ -118,9 +140,13 @@ require_once '../includes/navbar.php';
                         <!-- Step 2: Dynamic Passenger Manifest -->
                         <div id="manifestSection" class="d-none">
                             <h5 class="fw-bold text-primary mb-3">2. Passenger Manifest Details</h5>
-                            <p class="text-muted small mb-3">Please fill in accurate MyKad / Passport details for all passengers as required by marine safety regulations.</p>
+                            <p class="text-muted small mb-3">Please enter each passenger's accurate details. Passengers aged 12 and under receive the child fare; age 13 and above receive the adult fare.</p>
                             
                             <div id="passengerCardsContainer"></div>
+                            <div class="alert alert-info d-flex justify-content-between align-items-center">
+                                <span>Estimated booking fare</span>
+                                <strong>RM <span id="bookingFareTotal">0.00</span></strong>
+                            </div>
 
                             <button type="submit" id="submitBookingButton" class="btn btn-success btn-lg w-100 fw-bold mt-3 py-2">Submit Booking Request</button>
                         </div>
@@ -141,6 +167,22 @@ document.addEventListener('DOMContentLoaded', function() {
     const container = document.getElementById('passengerCardsContainer');
     const bookingForm = document.getElementById('bookingForm');
     const submitButton = document.getElementById('submitBookingButton');
+    const fareRates = <?= json_encode($fareRates, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const fareTotalElement = document.getElementById('bookingFareTotal');
+
+    function updateBookingFare() {
+        let total = 0;
+        container.querySelectorAll('.passenger-card').forEach(function (card) {
+            const nationality = card.querySelector('[name$="[nationality]"]').value.trim().toLowerCase();
+            const age = parseInt(card.querySelector('[name$="[age]"]').value, 10);
+            const group = nationality === 'malaysian' ? 'Malaysian' : 'Foreigner';
+            const type = Number.isInteger(age) && age <= 12 ? 'Child' : 'Adult';
+            total += Number(fareRates[group][type] || 0);
+            card.querySelector('.passenger-fare').textContent = Number(fareRates[group][type] || 0).toFixed(2);
+            card.querySelector('.passenger-category').textContent = type;
+        });
+        fareTotalElement.textContent = total.toFixed(2);
+    }
 
     bookingForm.addEventListener('submit', function() {
         if (!bookingForm.checkValidity()) {
@@ -159,7 +201,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             for (let i = 0; i < count; i++) {
                 const card = document.createElement('div');
-                card.className = 'card mb-3 border-light bg-light shadow-sm';
+                card.className = 'card mb-3 border-light bg-light shadow-sm passenger-card';
                 card.innerHTML = `
                     <div class="card-header bg-secondary text-white fw-semibold py-2">
                         Passenger #${i + 1}
@@ -176,7 +218,7 @@ document.addEventListener('DOMContentLoaded', function() {
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label small fw-semibold">Nationality</label>
-                                <input type="text" name="passengers[${i}][nationality]" class="form-control form-control-sm" value="Malaysian" required>
+                                <input type="text" name="passengers[${i}][nationality]" class="form-control form-control-sm passenger-nationality" value="Malaysian" required>
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label small fw-semibold">Gender</label>
@@ -186,11 +228,8 @@ document.addEventListener('DOMContentLoaded', function() {
                                 </select>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-semibold">Category</label>
-                                <select name="passengers[${i}][category]" class="form-select form-select-sm" required>
-                                    <option value="Adult">Adult</option>
-                                    <option value="Child">Child</option>
-                                </select>
+                                <label class="form-label small fw-semibold">Age</label>
+                                <input type="number" name="passengers[${i}][age]" class="form-control form-control-sm passenger-age" min="0" max="120" required>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label small fw-semibold">Emergency Contact Name</label>
@@ -200,13 +239,24 @@ document.addEventListener('DOMContentLoaded', function() {
                                 <label class="form-label small fw-semibold">Emergency Contact Phone No.</label>
                                 <input type="text" name="passengers[${i}][contact]" class="form-control form-control-sm" required>
                             </div>
+                            <div class="col-md-6">
+                                <span class="form-label small fw-semibold">Fare category</span>
+                                <div><span class="passenger-category">Adult</span> — RM <span class="passenger-fare">0.00</span></div>
+                            </div>
                         </div>
                     </div>
                 `;
                 container.appendChild(card);
             }
+            updateBookingFare();
         } else {
             manifestSection.classList.add('d-none');
+        }
+    });
+
+    container.addEventListener('input', function (event) {
+        if (event.target.matches('.passenger-age, .passenger-nationality')) {
+            updateBookingFare();
         }
     });
 });

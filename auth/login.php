@@ -69,6 +69,7 @@ require_once '../includes/header.php';
                         <button type="submit" class="btn btn-success w-100 py-2 fw-bold">Login</button>
                     </form>
                     <div class="mt-4 text-center">
+                        <a href="forgot_password.php" class="text-decoration-none">Forgot password?</a><br>
                         Don't have an account? <a href="register.php" class="text-decoration-none fw-semibold">Register here</a>
                     </div>
                 </div>
