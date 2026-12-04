@@ -2,6 +2,8 @@
 // classes/Booking.php
 
 class Booking {
+    public const MINIMUM_TRIP_FARE = 500;
+
     private $db;
 
     public function __construct($dbConnection) {
@@ -82,16 +84,36 @@ class Booking {
             $this->db->beginTransaction();
 
             $fares = $this->getFareRates();
+            $passengerFareTotal = 0;
+            foreach ($passengers as $p) {
+                $nationalityGroup = in_array(strtolower(trim($p['p_nationality'])), ['malaysia', 'malaysian'], true)
+                    ? 'Malaysian'
+                    : 'Foreigner';
+                $passengerType = (int)$p['p_age'] <= 12 ? 'Child' : 'Adult';
+                $passengerFareTotal += $fares[$nationalityGroup][$passengerType];
+            }
+
+            $passengerFareTotal = round($passengerFareTotal, 2);
+            $operationalTopUp = round(max(0, self::MINIMUM_TRIP_FARE - $passengerFareTotal), 2);
+            $bookingTotal = $passengerFareTotal + $operationalTopUp;
+            $approvalSetting = $this->db->prepare("
+                SELECT setting_value
+                FROM app_settings
+                WHERE setting_key = 'auto_booking_approval_enabled'
+            ");
+            $approvalSetting->execute();
+            $adminApproval = $approvalSetting->fetchColumn() === '1' ? 'Approved' : 'Pending';
 
             // 1. Insert master record into bookings table
             $sqlBooking = "INSERT INTO bookings
-                           (user_id, b_date, b_passengercount, b_booking_total, b_totaloutstandingbalance, b_status)
-                           VALUES (:user_id, :b_date, :b_passengercount, 0, 0, 'Pending')";
+                           (user_id, b_date, b_passengercount, b_booking_total, b_totaloutstandingbalance, b_status, b_admin_approval)
+                           VALUES (:user_id, :b_date, :b_passengercount, 0, 0, 'Pending', :admin_approval)";
             $stmtBooking = $this->db->prepare($sqlBooking);
             $stmtBooking->execute([
                 ':user_id'          => $userId,
                 ':b_date'          => $bookingDate,
-                ':b_passengercount' => $passengerCount
+                ':b_passengercount' => $passengerCount,
+                ':admin_approval'   => $adminApproval
             ]);
 
             $bookingId = $this->db->lastInsertId();
@@ -102,15 +124,13 @@ class Booking {
                             VALUES (:booking_id, :fullname, :id_no, :nationality, :age, :gender, :category, :fare, :contact, :contact_name)";
             
             $stmtManifest = $this->db->prepare($sqlManifest);
-            $bookingTotal = 0;
 
             foreach ($passengers as $p) {
-                $nationalityGroup = strcasecmp(trim($p['p_nationality']), 'Malaysian') === 0
+                $nationalityGroup = in_array(strtolower(trim($p['p_nationality'])), ['malaysia', 'malaysian'], true)
                     ? 'Malaysian'
                     : 'Foreigner';
                 $passengerType = (int)$p['p_age'] <= 12 ? 'Child' : 'Adult';
                 $fare = $fares[$nationalityGroup][$passengerType];
-                $bookingTotal += $fare;
 
                 $stmtManifest->execute([
                     ':booking_id'   => $bookingId,
@@ -140,7 +160,14 @@ class Booking {
 
             // Commit all changes
             $this->db->commit();
-            return ["success" => true, "booking_id" => $bookingId, "booking_total" => round($bookingTotal, 2)];
+            return [
+                'success' => true,
+                'booking_id' => $bookingId,
+                'booking_total' => round($bookingTotal, 2),
+                'passenger_fare_total' => $passengerFareTotal,
+                'operational_top_up' => $operationalTopUp,
+                'admin_approval' => $adminApproval,
+            ];
 
         } catch (Exception $e) {
             // Roll back if any insert fails
@@ -220,8 +247,9 @@ class Booking {
             return ['success' => false, 'message' => 'Booking not found.', 'code' => 'not_found'];
         }
 
-        if ($booking['b_admin_approval'] !== 'Approved') {
-            return ['success' => false, 'message' => 'Only admin-approved bookings can be cancelled.', 'code' => 'awaiting_approval'];
+        $awaitingApproval = $booking['b_admin_approval'] === 'Pending';
+        if (!$awaitingApproval && $booking['b_admin_approval'] !== 'Approved') {
+            return ['success' => false, 'message' => 'This booking is not awaiting admin approval or eligible for cancellation.', 'code' => 'awaiting_approval'];
         }
 
         if (in_array($booking['b_status'], ['Cancelled', 'Completed'], true)) {
@@ -229,26 +257,33 @@ class Booking {
         }
 
         $tripTimezone = new DateTimeZone('Asia/Kuala_Lumpur');
-        $departure = DateTimeImmutable::createFromFormat('!Y-m-d', $booking['b_date'], $tripTimezone);
-        $now = new DateTimeImmutable('now', $tripTimezone);
-        if ($departure === false || $now >= $departure) {
-            return [
-                'success' => false,
-                'message' => 'Cancellation is available only until the day before your trip. Please contact admin on WhatsApp.',
-                'code' => 'contact_admin'
-            ];
+        $updateParams = [
+            ':booking_id' => $bookingId,
+            ':user_id' => $userId
+        ];
+        if ($awaitingApproval) {
+            $approvalCondition = "b_admin_approval = 'Pending'";
+        } else {
+            $departure = DateTimeImmutable::createFromFormat('!Y-m-d', $booking['b_date'], $tripTimezone);
+            $now = new DateTimeImmutable('now', $tripTimezone);
+            if ($departure === false || $now >= $departure) {
+                return [
+                    'success' => false,
+                    'message' => 'Cancellation is available only until the day before your trip. Please contact admin on WhatsApp.',
+                    'code' => 'contact_admin'
+                ];
+            }
+            $approvalCondition = "b_admin_approval = 'Approved' AND DATE(b_date) > :today";
+            $updateParams[':today'] = $now->format('Y-m-d');
         }
 
         $update = "UPDATE bookings
                    SET b_status = 'Cancelled', b_admin_approval = 'Cancelled'
                    WHERE booking_id = :booking_id AND user_id = :user_id
-                     AND b_admin_approval = 'Approved'
+                     AND {$approvalCondition}
                      AND b_status NOT IN ('Cancelled', 'Completed')";
         $updateStmt = $this->db->prepare($update);
-        $updated = $updateStmt->execute([
-            ':booking_id' => $bookingId,
-            ':user_id' => $userId
-        ]);
+        $updated = $updateStmt->execute($updateParams);
 
         if (!$updated || $updateStmt->rowCount() === 0) {
             return ['success' => false, 'message' => 'Booking could not be cancelled.', 'code' => 'failed'];

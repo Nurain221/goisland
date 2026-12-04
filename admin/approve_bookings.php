@@ -10,43 +10,75 @@ $db = $database->connect();
 
 $msg = '';
 $msgType = 'info';
+$settingKey = 'auto_booking_approval_enabled';
+$settingStmt = $db->prepare('SELECT setting_value FROM app_settings WHERE setting_key = :setting_key');
+$settingStmt->execute([':setting_key' => $settingKey]);
+$autoApprovalEnabled = $settingStmt->fetchColumn() === '1';
 
-// Handle Admin Action (Approve / Reject)
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['booking_id'], $_POST['action'])) {
-    $bookingId = filter_input(INPUT_POST, 'booking_id', FILTER_VALIDATE_INT);
-    $action = $_POST['action'];
-    $rejectionReason = trim($_POST['rejection_reason'] ?? '');
+if (empty($_SESSION['admin_approval_csrf_token'])) {
+    $_SESSION['admin_approval_csrf_token'] = bin2hex(random_bytes(32));
+}
+$csrfToken = $_SESSION['admin_approval_csrf_token'];
 
-    if (!$bookingId || !in_array($action, ['Approved', 'Rejected'], true)) {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $submittedToken = $_POST['csrf_token'] ?? '';
+    $action = $_POST['action'] ?? '';
+
+    if (!is_string($submittedToken) || !hash_equals($csrfToken, $submittedToken)) {
+        $msg = 'Your session expired. Refresh the page and try again.';
+        $msgType = 'danger';
+    } elseif (!is_string($action)) {
         $msg = 'Invalid booking action.';
         $msgType = 'danger';
-    } elseif ($action === 'Rejected' && $rejectionReason === '') {
-        $msg = 'Please provide a reason before rejecting this booking.';
-        $msgType = 'danger';
-    } elseif ($action === 'Rejected' && mb_strlen($rejectionReason, 'UTF-8') > 2000) {
-        $msg = 'The rejection reason must be 2000 characters or fewer.';
-        $msgType = 'danger';
-    } else {
-        $stmt = $db->prepare("
-            UPDATE bookings
-            SET b_admin_approval = :admin_status,
-                b_rejection_reason = :rejection_reason
-            WHERE booking_id = :booking_id
-              AND b_admin_approval = 'Pending'
-        ");
-        $stmt->execute([
-            ':admin_status' => $action,
-            ':rejection_reason' => $action === 'Rejected' ? $rejectionReason : null,
-            ':booking_id' => $bookingId,
+    } elseif ($action === 'toggle_auto_approval') {
+        $newValue = $autoApprovalEnabled ? '0' : '1';
+        $updateSetting = $db->prepare('UPDATE app_settings SET setting_value = :setting_value WHERE setting_key = :setting_key');
+        $updateSetting->execute([
+            ':setting_value' => $newValue,
+            ':setting_key' => $settingKey,
         ]);
+        $autoApprovalEnabled = $newValue === '1';
+        $msg = $autoApprovalEnabled
+            ? 'Automatic approval enabled for new Tourist and Agent bookings. Existing pending bookings still require manual review.'
+            : 'Automatic approval disabled. Review and approve or reject new bookings individually.';
+        $msgType = 'success';
+    } else {
+        $bookingIdRaw = $_POST['booking_id'] ?? null;
+        $bookingId = is_scalar($bookingIdRaw) ? filter_var($bookingIdRaw, FILTER_VALIDATE_INT) : false;
+        $rejectionReasonRaw = $_POST['rejection_reason'] ?? '';
+        $rejectionReason = is_string($rejectionReasonRaw) ? trim($rejectionReasonRaw) : '';
 
-        if ($stmt->rowCount() > 0) {
-            $msg = $action === 'Rejected'
-                ? "Booking #BK-{$bookingId} rejected. The reason has been saved and will be shown to the tourist or agent."
-                : "Booking #BK-{$bookingId} approved.";
+        if (!$bookingId || !in_array($action, ['Approved', 'Rejected'], true)) {
+            $msg = 'Invalid booking action.';
+            $msgType = 'danger';
+        } elseif ($action === 'Rejected' && $rejectionReason === '') {
+            $msg = 'Please provide a reason before rejecting this booking.';
+            $msgType = 'danger';
+        } elseif ($action === 'Rejected' && mb_strlen($rejectionReason, 'UTF-8') > 2000) {
+            $msg = 'The rejection reason must be 2000 characters or fewer.';
+            $msgType = 'danger';
         } else {
-            $msg = "Booking #BK-{$bookingId} was not updated. It may no longer be pending approval.";
-            $msgType = 'warning';
+            $stmt = $db->prepare("
+                UPDATE bookings
+                SET b_admin_approval = :admin_status,
+                    b_rejection_reason = :rejection_reason
+                WHERE booking_id = :booking_id
+                  AND b_admin_approval = 'Pending'
+            ");
+            $stmt->execute([
+                ':admin_status' => $action,
+                ':rejection_reason' => $action === 'Rejected' ? $rejectionReason : null,
+                ':booking_id' => $bookingId,
+            ]);
+
+            if ($stmt->rowCount() > 0) {
+                $msg = $action === 'Rejected'
+                    ? "Booking #BK-{$bookingId} rejected. The reason has been saved and will be shown to the tourist or agent."
+                    : "Booking #BK-{$bookingId} approved.";
+            } else {
+                $msg = "Booking #BK-{$bookingId} was not updated. It may no longer be pending approval.";
+                $msgType = 'warning';
+            }
         }
     }
 }
@@ -76,6 +108,24 @@ require_once '../includes/navbar.php';
             <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
         </div>
     <?php endif; ?>
+
+    <div class="card border-0 shadow-sm mb-3">
+        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
+            <div>
+                <h5 class="mb-1">Automatic approval for new bookings</h5>
+                <p class="mb-1 text-muted">When enabled, new bookings from Tourists and Agents are approved automatically. Existing pending bookings remain for manual review.</p>
+                <span class="badge bg-<?= $autoApprovalEnabled ? 'success' : 'secondary' ?>">
+                    Auto-approval <?= $autoApprovalEnabled ? 'Enabled' : 'Disabled' ?>
+                </span>
+            </div>
+            <form action="approve_bookings.php" method="POST">
+                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                <button type="submit" name="action" value="toggle_auto_approval" class="btn btn-outline-primary">
+                    <?= $autoApprovalEnabled ? 'Disable' : 'Enable' ?> Automatic Approval
+                </button>
+            </form>
+        </div>
+    </div>
 
     <div class="card border-0 shadow-sm">
         <div class="card-body p-0">
@@ -113,6 +163,7 @@ require_once '../includes/navbar.php';
                                     <td><span class="badge bg-warning text-dark">Pending Admin Approval</span></td>
                                     <td class="text-end">
                                         <form action="approve_bookings.php" method="POST" class="d-inline">
+                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                                             <input type="hidden" name="booking_id" value="<?= $bk['booking_id'] ?>">
                                             <button type="submit" name="action" value="Approved" class="btn btn-sm btn-success me-1">Approve Trip</button>
                                             <button
@@ -143,6 +194,7 @@ require_once '../includes/navbar.php';
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body">
+                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
                     <input type="hidden" name="booking_id" id="rejectBookingId">
                     <input type="hidden" name="action" value="Rejected">
                     <p>Are you sure you want to reject booking <strong id="rejectBookingNumber"></strong>?</p>

@@ -75,6 +75,10 @@ $addonTotalStmt->execute([':booking_id' => $activeBooking['booking_id']]);
 $addonTotal = (float)$addonTotalStmt->fetchColumn();
 $bookingTotal = (float)$activeBooking['b_booking_total'];
 $grandTotal = (float)$activeBooking['b_totaloutstandingbalance'];
+$passengerFareStmt = $db->prepare("SELECT COALESCE(SUM(p_fare), 0) FROM passenger_manifest WHERE booking_id = :booking_id");
+$passengerFareStmt->execute([':booking_id' => $activeBooking['booking_id']]);
+$passengerFareSubtotal = (float)$passengerFareStmt->fetchColumn();
+$operationalTopUp = max(0, $bookingTotal - $passengerFareSubtotal);
 
 $itinerary = [
     ['08:00 AM', 'Departure & safety briefing', 'Meet at the jetty and receive safety instructions.'],
@@ -109,7 +113,10 @@ $itinerary = [
                 </select>
             </div>
             <div class="d-flex flex-wrap gap-2">
-                <span class="badge bg-secondary">Booking fares: RM <?= number_format($bookingTotal, 2) ?></span>
+                <span class="badge bg-secondary">Passenger fares: RM <?= number_format($passengerFareSubtotal, 2) ?></span>
+                <?php if ($operationalTopUp > 0): ?>
+                    <span class="badge bg-warning text-dark">Minimum operating top-up: RM <?= number_format($operationalTopUp, 2) ?></span>
+                <?php endif; ?>
                 <span class="badge bg-info text-dark">Activities: RM <?= number_format($addonTotal, 2) ?></span>
                 <span class="badge bg-primary">Total booking amount: RM <?= number_format($grandTotal, 2) ?></span>
             </div>

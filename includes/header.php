@@ -3,6 +3,10 @@
 if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
+$scriptDirectory = basename(dirname($_SERVER['SCRIPT_NAME'] ?? ''));
+$appBasePath = in_array($scriptDirectory, ['dashboard', 'admin', 'booking', 'boatman', 'reports', 'auth'], true)
+    ? '../'
+    : '';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -13,6 +17,7 @@ if (session_status() === PHP_SESSION_NONE) {
     
     <!-- Bootstrap CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="<?= htmlspecialchars($appBasePath) ?>assets/css/app.css" rel="stylesheet">
     
     <!-- PWA Manifest & Theme Color -->
     <link rel="manifest" href="/goisland/manifest.json">
@@ -29,4 +34,4 @@ if (session_status() === PHP_SESSION_NONE) {
       }
     </script>
 </head>
-<body class="bg-light">
+<body class="bg-light<?= isset($_SESSION['user_id']) ? ' app-authenticated' : '' ?>">

@@ -24,7 +24,12 @@ require_once '../includes/navbar.php';
         <a href="../booking/create.php" class="btn btn-primary fw-bold">+ New Booking</a>
     </div>
 
-    <?php if (isset($_GET['status']) && $_GET['status'] === 'booked'): ?>
+    <?php if (isset($_GET['status']) && $_GET['status'] === 'auto_approved'): ?>
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+            <strong>Booking Approved!</strong> Your new booking was approved automatically and is being prepared for boat assignment.
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+    <?php elseif (isset($_GET['status']) && $_GET['status'] === 'booked'): ?>
         <div class="alert alert-success alert-dismissible fade show" role="alert">
             <strong>Booking Submitted Successfully!</strong> Your request is now pending review by system administration.
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -37,7 +42,7 @@ require_once '../includes/navbar.php';
             $cancelNotices = [
                 'cancelled' => ['success', 'Booking cancelled successfully.'],
                 'contact_admin' => ['warning', 'Cancellation is available only until the day before your trip. Since it is now the trip date, contact admin on WhatsApp for assistance.'],
-                'awaiting_approval' => ['warning', 'Only admin-approved bookings can be cancelled.'],
+                'awaiting_approval' => ['warning', 'This booking is not awaiting admin approval or eligible for cancellation.'],
                 'not_found' => ['danger', 'Booking not found.'],
                 'closed' => ['danger', 'This booking can no longer be cancelled.'],
                 'invalid' => ['danger', 'Invalid booking.'],
@@ -134,13 +139,11 @@ require_once '../includes/navbar.php';
                                             <?php endif; ?>
                                             <?php if ($adminStatus === 'Rejected'): ?>
                                                 <a href="../booking/create.php" class="btn btn-sm btn-primary">Rebook</a>
-                                            <?php elseif ($adminStatus === 'Approved' && !in_array($tripStatus, ['Cancelled', 'Completed'], true)): ?>
+                                            <?php elseif (in_array($adminStatus, ['Pending', 'Approved'], true) && !in_array($tripStatus, ['Cancelled', 'Completed'], true)): ?>
                                                 <form action="../booking/cancel.php" method="POST" class="d-inline" onsubmit="return confirm('Cancel this trip booking?');">
                                                     <input type="hidden" name="booking_id" value="<?= (int)$b['booking_id'] ?>">
                                                     <button type="submit" class="btn btn-sm btn-outline-danger">Cancel Trip</button>
                                                 </form>
-                                            <?php elseif ($adminStatus === 'Pending'): ?>
-                                                <span class="text-muted small">Awaiting decision</span>
                                             <?php elseif ($adminStatus !== 'Rejected'): ?>
                                                 <span class="text-muted small">Unavailable</span>
                                             <?php endif; ?>

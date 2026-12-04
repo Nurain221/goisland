@@ -2,47 +2,142 @@
 // includes/navbar.php
 $role = $_SESSION['role_name'] ?? '';
 $userName = $_SESSION['user_name'] ?? 'User';
+$currentPath = parse_url($_SERVER['SCRIPT_NAME'] ?? '', PHP_URL_PATH);
+$currentPage = basename($currentPath);
+$dashboardByRole = [
+    'Admin' => 'admin.php',
+    'Agent' => 'agent.php',
+    'Boatman' => 'boatman.php',
+    'Tourist' => 'tourist.php',
+];
+$dashboardPage = $dashboardByRole[$role] ?? '';
+
+$navigation = [
+    'Admin' => [
+        'Main' => [
+            ['label' => 'Dashboard', 'href' => 'dashboard/admin.php', 'icon' => '▦', 'page' => 'admin.php'],
+            ['label' => 'Review Bookings', 'href' => 'admin/approve_bookings.php', 'icon' => '▣', 'page' => 'approve_bookings.php'],
+            ['label' => 'Activities & Pricing', 'href' => 'admin/manage_activities.php', 'icon' => '≋', 'page' => 'manage_activities.php'],
+            ['label' => 'Review Vessels & Boatmen', 'href' => 'admin/manage_boats.php', 'icon' => '⚓', 'page' => 'manage_boats.php'],
+            ['label' => 'Financial Ledger', 'href' => 'admin/ledger.php', 'icon' => '$', 'page' => 'ledger.php'],
+            ['label' => 'Reports & Analytics', 'href' => 'admin/report.php', 'icon' => '▥', 'page' => 'report.php'],
+            ['label' => 'Passenger Manifests', 'href' => 'admin/manifests.php', 'icon' => '▤', 'page' => 'manifests.php'],
+            ['label' => 'Booking Fares', 'href' => 'admin/manage_booking_fares.php', 'icon' => '◈', 'page' => 'manage_booking_fares.php'],
+        ],
+    ],
+    'Agent' => [
+        'Main' => [
+            ['label' => 'Dashboard & Bookings', 'href' => 'dashboard/agent.php', 'icon' => '▦', 'page' => 'agent.php'],
+            ['label' => 'New Booking', 'href' => 'booking/create.php', 'icon' => '+', 'page' => 'create.php'],
+            ['label' => 'Itinerary & Activities', 'href' => 'booking/trip_details.php', 'icon' => '≋', 'page' => 'trip_details.php'],
+        ],
+    ],
+    'Tourist' => [
+        'Main' => [
+            ['label' => 'My Bookings', 'href' => 'dashboard/tourist.php', 'icon' => '▦', 'page' => 'tourist.php'],
+            ['label' => 'Book a Trip', 'href' => 'booking/create.php', 'icon' => '+', 'page' => 'create.php'],
+            ['label' => 'Itinerary & Activities', 'href' => 'booking/trip_details.php', 'icon' => '≋', 'page' => 'trip_details.php'],
+        ],
+    ],
+    'Boatman' => [
+        'Main' => [
+            ['label' => 'Trip Dashboard', 'href' => 'dashboard/boatman.php', 'icon' => '▦', 'page' => 'boatman.php'],
+            ['label' => 'Vessel Profile', 'href' => 'boatman/my_boat.php', 'icon' => '⚓', 'page' => 'my_boat.php'],
+        ],
+    ],
+];
+
+$menuGroups = $navigation[$role] ?? [];
+$menuGroups['Account'] = [
+    ['label' => 'My Profile', 'href' => 'profile.php', 'icon' => '♙', 'page' => 'profile.php'],
+    ['label' => 'Sign Out', 'href' => 'auth/logout.php', 'icon' => '↪', 'page' => 'logout.php'],
+];
 ?>
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4 shadow-sm">
-  <div class="container">
-    <a class="navbar-brand fw-bold text-info" href="#">⚓ GoIsland</a>
-    <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navMenu">
-      <span class="navbar-toggler-icon"></span>
-    </button>
-    <div class="collapse navbar-collapse" id="navMenu">
-      <ul class="navbar-navbar nav me-auto">
-        
-        <?php if ($role === 'Tourist'): ?>
-            <li class="nav-item"><a class="nav-link text-white" href="../dashboard/tourist.php">Bookings</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../booking/create.php">+ New Booking</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../booking/trip_details.php">Itinerary &amp; Activities</a></li>
-            
-        <?php elseif ($role === 'Agent'): ?>
-            <li class="nav-item"><a class="nav-link text-white" href="../dashboard/agent.php">Bookings</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../booking/create.php">+ New Booking</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../booking/trip_details.php">Itinerary &amp; Activities</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../agent/commission.php">Commissions & Ledger</a></li>
-
-        <?php elseif ($role === 'Boatman'): ?>
-            <li class="nav-item"><a class="nav-link text-white" href="../dashboard/boatman.php">Available Trips</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../boatman/my_boat.php">Boat Profile & Specs</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../boatman/manifests.php">Passenger Manifests</a></li>
-
-        <?php elseif ($role === 'Admin'): ?>
-            <li class="nav-item"><a class="nav-link text-white" href="../dashboard/admin.php">Overview</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../admin/approve_bookings.php">Approve Bookings</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../admin/manifests.php">Passenger Manifests</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../admin/manage_activities.php">Activities &amp; Pricing</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../admin/approve_boatmen.php">Approve Boatmen</a></li>
-            <li class="nav-item"><a class="nav-link text-white" href="../admin/reports.php">System Reports</a></li>
-        <?php endif; ?>
-
-      </ul>
-      <div class="d-flex align-items-center text-light">
-        <span class="me-3">Logged in as: <strong><?= htmlspecialchars($userName) ?></strong> (<?= htmlspecialchars($role) ?>)</span>
-        <a href="../profile.php" class="btn btn-outline-light btn-sm me-2">Profile</a>
-        <a href="../auth/logout.php" class="btn btn-outline-danger btn-sm">Logout</a>
-      </div>
+<aside class="app-sidebar" id="appSidebar" aria-label="Main navigation">
+    <a class="app-brand" href="<?= htmlspecialchars($appBasePath) ?>dashboard/<?= htmlspecialchars($dashboardPage) ?>">
+        <span class="app-brand-mark" aria-hidden="true">⌖</span>
+        <span class="app-brand-copy"><strong>GoIsland</strong><small><?= htmlspecialchars($role) ?></small></span>
+    </a>
+    <nav class="app-menu">
+        <?php foreach ($menuGroups as $groupLabel => $items): ?>
+            <section class="app-menu-group" aria-label="<?= htmlspecialchars($groupLabel) ?>">
+                <h2 class="app-menu-heading"><?= htmlspecialchars($groupLabel) ?></h2>
+                <?php foreach ($items as $item): ?>
+                    <?php $isActive = $currentPage === $item['page']; ?>
+                    <a
+                        class="app-menu-link<?= $isActive ? ' is-active' : '' ?>"
+                        href="<?= htmlspecialchars($appBasePath . $item['href']) ?>"
+                        <?= $isActive ? 'aria-current="page"' : '' ?>
+                        title="<?= htmlspecialchars($item['label']) ?>"
+                    >
+                        <span class="app-menu-icon" aria-hidden="true"><?= htmlspecialchars($item['icon']) ?></span>
+                        <span class="app-menu-label"><?= htmlspecialchars($item['label']) ?></span>
+                    </a>
+                <?php endforeach; ?>
+            </section>
+        <?php endforeach; ?>
+    </nav>
+    <div class="app-sidebar-user">
+        <span class="app-avatar" aria-hidden="true"><?= htmlspecialchars(strtoupper(substr($userName, 0, 1))) ?></span>
+        <span class="app-user-copy"><strong><?= htmlspecialchars($userName) ?></strong><small><?= htmlspecialchars($role) ?></small></span>
     </div>
-  </div>
-</nav>
+</aside>
+<button class="app-sidebar-backdrop" id="sidebarBackdrop" type="button" aria-label="Close navigation"></button>
+<header class="app-topbar">
+    <button class="app-menu-toggle" id="menuToggle" type="button" aria-label="Toggle navigation" aria-controls="appSidebar" aria-expanded="true">
+        <span aria-hidden="true">☰</span>
+    </button>
+    <label class="app-topbar-search">
+        <span aria-hidden="true">⌕</span>
+        <span class="visually-hidden">Find a menu item</span>
+        <input id="menuSearch" type="search" placeholder="Search menu items..." autocomplete="off">
+    </label>
+    <div class="app-topbar-user">
+        <span class="app-topbar-greeting">Welcome, <?= htmlspecialchars($userName) ?></span>
+        <span class="app-avatar" aria-hidden="true"><?= htmlspecialchars(strtoupper(substr($userName, 0, 1))) ?></span>
+    </div>
+</header>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const body = document.body;
+    const toggle = document.getElementById('menuToggle');
+    const backdrop = document.getElementById('sidebarBackdrop');
+    const search = document.getElementById('menuSearch');
+
+    function setMobileMenu(open) {
+        body.classList.toggle('app-mobile-menu-open', open);
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+
+    if (window.matchMedia('(max-width: 760px)').matches) {
+        toggle.setAttribute('aria-expanded', 'false');
+    }
+
+    toggle.addEventListener('click', function () {
+        if (window.matchMedia('(max-width: 760px)').matches) {
+            setMobileMenu(!body.classList.contains('app-mobile-menu-open'));
+        } else {
+            body.classList.toggle('app-sidebar-collapsed');
+            toggle.setAttribute('aria-expanded', body.classList.contains('app-sidebar-collapsed') ? 'false' : 'true');
+        }
+    });
+
+    backdrop.addEventListener('click', function () {
+        setMobileMenu(false);
+    });
+
+    document.addEventListener('keydown', function (event) {
+        if (event.key === 'Escape') setMobileMenu(false);
+    });
+
+    search.addEventListener('input', function () {
+        const query = search.value.trim().toLowerCase();
+        document.querySelectorAll('.app-menu-link').forEach(function (link) {
+            link.hidden = !link.textContent.toLowerCase().includes(query);
+        });
+        document.querySelectorAll('.app-menu-group').forEach(function (group) {
+            group.hidden = !group.querySelector('.app-menu-link:not([hidden])');
+        });
+    });
+});
+</script>

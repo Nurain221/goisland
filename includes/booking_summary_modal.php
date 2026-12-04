@@ -10,6 +10,11 @@
         foreach ($booking['addons'] as $addon) {
             $addonTotal += (float)$addon['AO_subtotal'];
         }
+        $passengerFareSubtotal = 0.0;
+        foreach ($booking['passengers'] as $passenger) {
+            $passengerFareSubtotal += (float)$passenger['p_fare'];
+        }
+        $operationalTopUp = max(0, (float)$booking['b_booking_total'] - $passengerFareSubtotal);
     ?>
     <template id="booking-summary-<?= $bookingId ?>">
         <div class="row g-3 mb-3">
@@ -44,6 +49,12 @@
                         <?php endforeach; ?>
                     <?php endif; ?>
                 </tbody>
+                <tfoot>
+                    <tr><th colspan="3" class="text-end">Passenger fare subtotal</th><th class="text-end">RM <?= number_format($passengerFareSubtotal, 2) ?></th></tr>
+                    <?php if ($operationalTopUp > 0): ?>
+                        <tr><th colspan="3" class="text-end">Minimum operating top-up</th><th class="text-end">RM <?= number_format($operationalTopUp, 2) ?></th></tr>
+                    <?php endif; ?>
+                </tfoot>
             </table>
         </div>
 
@@ -73,7 +84,7 @@
                 </tbody>
                 <tfoot>
                     <tr><th colspan="3" class="text-end">Activity subtotal</th><th class="text-end">RM <?= number_format($addonTotal, 2) ?></th></tr>
-                    <tr><th colspan="3" class="text-end">Total booking amount</th><th class="text-end">RM <?= number_format((float)$booking['b_totaloutstandingbalance'], 2) ?></th></tr>
+                    <tr><th colspan="3" class="text-end">Total booking amount due</th><th class="text-end">RM <?= number_format((float)$booking['b_totaloutstandingbalance'], 2) ?></th></tr>
                 </tfoot>
             </table>
         </div>

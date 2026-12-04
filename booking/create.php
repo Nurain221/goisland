@@ -13,6 +13,9 @@ $bookingObj = new Booking($db);
 $fareRates = $bookingObj->getFareRates();
 $errors = [];
 $success = '';
+$bookingDate = '';
+$passengerCount = null;
+$passengersRaw = [];
 
 if (empty($_SESSION['booking_form_token'])) {
     $_SESSION['booking_form_token'] = bin2hex(random_bytes(32));
@@ -20,25 +23,26 @@ if (empty($_SESSION['booking_form_token'])) {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $submittedToken = $_POST['booking_token'] ?? '';
-    if (!hash_equals($_SESSION['booking_form_token'], $submittedToken)) {
+    if (!is_string($submittedToken) || !hash_equals($_SESSION['booking_form_token'], $submittedToken)) {
         $errors[] = "This booking form has already been submitted. Refresh the page before trying again.";
     }
 
-    $bookingDate = $_POST['b_date'] ?? '';
-    $passengerCount = filter_input(INPUT_POST, 'b_passengercount', FILTER_VALIDATE_INT);
+    $bookingDate = is_string($_POST['b_date'] ?? null) ? trim($_POST['b_date']) : '';
+    $passengerCountRaw = $_POST['b_passengercount'] ?? null;
+    $passengerCount = is_scalar($passengerCountRaw) ? filter_var($passengerCountRaw, FILTER_VALIDATE_INT) : false;
     $passengersRaw = $_POST['passengers'] ?? [];
     if (!is_array($passengersRaw)) {
         $passengersRaw = [];
     }
 
-    // Basic Validation
-    if (!$bookingDate || strtotime($bookingDate) < strtotime(date('Y-m-d'))) {
-        $errors[] = "Please select a valid future booking date.";
+    $parsedBookingDate = DateTimeImmutable::createFromFormat('!Y-m-d', $bookingDate);
+    if (!$parsedBookingDate || $parsedBookingDate->format('Y-m-d') !== $bookingDate || $parsedBookingDate < new DateTimeImmutable('today')) {
+        $errors[] = "Please select a valid departure date that is today or later.";
     }
-    if (!$passengerCount || $passengerCount < 1 || $passengerCount > 20) {
-        $errors[] = "Passenger count must be between 1 and 20.";
+    if ($passengerCount === false || $passengerCount < 1 || $passengerCount > 12) {
+        $errors[] = "Passenger count must be between 1 and 12.";
     }
-    if ($passengerCount && count($passengersRaw) !== $passengerCount) {
+    if ($passengerCount !== false && count($passengersRaw) !== $passengerCount) {
         $errors[] = "Manifest details must be provided for all passengers.";
     }
 
@@ -46,42 +50,73 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (empty($errors)) {
         // Clean & sanitize each passenger record
         $sanitizedPassengers = [];
-        foreach ($passengersRaw as $p) {
+        $allowedNationalities = ['Malaysia', 'China', 'Singapore', 'Hong Kong', 'Taiwan', 'Korea', 'Others'];
+        foreach ($passengersRaw as $index => $p) {
+            $passengerNumber = is_int($index) ? $index + 1 : 'unknown';
             if (!is_array($p)) {
-                $errors[] = 'Invalid passenger details.';
+                $errors[] = "Passenger #{$passengerNumber}: details are invalid.";
                 continue;
             }
 
-            $age = filter_var($p['age'] ?? null, FILTER_VALIDATE_INT);
-            if ($age === false || $age < 0 || $age > 120) {
-                $errors[] = 'Each passenger must have a valid age from 0 to 120.';
-                continue;
+            $ageRaw = $p['age'] ?? null;
+            $age = is_scalar($ageRaw) ? filter_var($ageRaw, FILTER_VALIDATE_INT) : false;
+            $validAge = $age !== false && $age >= 0 && $age <= 120;
+            if (!$validAge) {
+                $errors[] = "Passenger #{$passengerNumber}: enter a valid age from 0 to 120.";
             }
 
-            $nationality = trim($p['nationality'] ?? '');
-            if ($nationality === '') {
-                $errors[] = 'Nationality is required for every passenger.';
+            $nationalityRaw = $p['nationality'] ?? '';
+            $nationality = is_string($nationalityRaw) ? trim($nationalityRaw) : '';
+            $validNationality = in_array($nationality, $allowedNationalities, true);
+            if (!$validNationality) {
+                $errors[] = "Passenger #{$passengerNumber}: select a valid nationality.";
+            }
+
+            $fullname = is_string($p['fullname'] ?? null) ? trim($p['fullname']) : '';
+            $idNumber = is_string($p['id_no'] ?? null) ? trim($p['id_no']) : '';
+            $gender = is_string($p['gender'] ?? null) ? $p['gender'] : '';
+            $contactName = is_string($p['contact_name'] ?? null) ? trim($p['contact_name']) : '';
+            $contactPhone = is_string($p['contact'] ?? null) ? trim($p['contact']) : '';
+            $phoneDigits = preg_replace('/\D/', '', $contactPhone);
+            $validPhone = preg_match('/^\+?[0-9][0-9 ().-]{5,24}$/D', $contactPhone)
+                && strlen($phoneDigits) >= 7
+                && strlen($phoneDigits) <= 15;
+
+            if ($fullname === '' || $idNumber === '') {
+                $errors[] = "Passenger #{$passengerNumber}: enter the full name and MyKad/passport number.";
+            }
+            if (!in_array($gender, ['Male', 'Female'], true)) {
+                $errors[] = "Passenger #{$passengerNumber}: select a valid gender.";
+            }
+            if ($contactName === '') {
+                $errors[] = "Passenger #{$passengerNumber}: enter an emergency contact name.";
+            }
+            if (!$validPhone) {
+                $errors[] = "Passenger #{$passengerNumber}: enter an emergency phone with 7 to 15 digits.";
+            }
+            if (!$validAge || !$validNationality || $fullname === '' || $idNumber === '' || !in_array($gender, ['Male', 'Female'], true) || $contactName === '' || !$validPhone) {
                 continue;
             }
 
             $sanitizedPassengers[] = [
-                'p_fullname' => htmlspecialchars(trim($p['fullname'] ?? ''), ENT_QUOTES, 'UTF-8'),
-                'p_passportmykadno' => htmlspecialchars(trim($p['id_no'] ?? ''), ENT_QUOTES, 'UTF-8'),
+                'p_fullname' => htmlspecialchars($fullname, ENT_QUOTES, 'UTF-8'),
+                'p_passportmykadno' => htmlspecialchars($idNumber, ENT_QUOTES, 'UTF-8'),
                 'p_nationality' => htmlspecialchars($nationality, ENT_QUOTES, 'UTF-8'),
                 'p_age' => $age,
-                'p_gender' => in_array($p['gender'] ?? '', ['Male', 'Female']) ? $p['gender'] : 'Male',
-                'p_emergencycontact' => htmlspecialchars(trim($p['contact'] ?? ''), ENT_QUOTES, 'UTF-8'),
-                'p_emergencycontactname' => htmlspecialchars(trim($p['contact_name'] ?? ''), ENT_QUOTES, 'UTF-8'),
+                'p_gender' => $gender,
+                'p_emergencycontact' => htmlspecialchars($contactPhone, ENT_QUOTES, 'UTF-8'),
+                'p_emergencycontactname' => htmlspecialchars($contactName, ENT_QUOTES, 'UTF-8'),
             ];
         }
 
         if (empty($errors)) {
-            unset($_SESSION['booking_form_token']);
             $res = $bookingObj->createBooking($_SESSION['user_id'], $bookingDate, $passengerCount, $sanitizedPassengers);
 
             if ($res['success']) {
+                unset($_SESSION['booking_form_token']);
                 $redirectPage = ($_SESSION['role_name'] === 'Agent') ? '../dashboard/agent.php' : '../dashboard/tourist.php';
-                header("Location: " . $redirectPage . "?status=booked");
+                $bookingStatus = ($res['admin_approval'] ?? 'Pending') === 'Approved' ? 'auto_approved' : 'booked';
+                header("Location: " . $redirectPage . "?status=" . $bookingStatus);
                 exit;
             } else {
                 $errors[] = $res['message'];
@@ -100,7 +135,7 @@ require_once '../includes/navbar.php';
         <div class="col-lg-9">
             <div class="card shadow-sm border-0">
                 <div class="card-header bg-primary text-white py-3">
-                    <h4 class="mb-0 fw-bold">⚓ Island Trip Booking & Manifest Form</h4>
+                    <h4 class="mb-0 fw-bold">⚓ Trip Booking Form</h4>
                 </div>
                 <div class="card-body p-4">
 
@@ -116,22 +151,25 @@ require_once '../includes/navbar.php';
 
                     <form action="create.php" method="POST" id="bookingForm">
                         <input type="hidden" name="booking_token" value="<?= htmlspecialchars($_SESSION['booking_form_token']) ?>">
+                        <p class="text-muted small mb-3">All fields marked <span class="text-danger fw-bold" aria-hidden="true">*</span> are required before you can submit the booking.</p>
                         
                         <!-- Step 1: Trip Details -->
                         <h5 class="fw-bold text-primary mb-3">1. Trip Information</h5>
                         <div class="row g-3 mb-4">
                             <div class="col-md-6">
-                                <label class="form-label fw-semibold">Departure Date</label>
-                                <input type="date" name="b_date" class="form-control" min="<?= date('Y-m-d') ?>" required>
+                                <label class="form-label fw-semibold" for="bookingDate">Departure Date <span class="text-danger" aria-hidden="true">*</span></label>
+                                <input type="date" id="bookingDate" name="b_date" class="form-control" min="<?= date('Y-m-d') ?>" value="<?= htmlspecialchars($bookingDate, ENT_QUOTES, 'UTF-8') ?>" required>
+                                <div class="form-text">Choose today or a future date for the trip.</div>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label fw-semibold">Number of Passengers</label>
+                                <label class="form-label fw-semibold" for="passengerCountSelect">Number of Passengers <span class="text-danger" aria-hidden="true">*</span></label>
                                 <select name="b_passengercount" id="passengerCountSelect" class="form-select" required>
-                                    <option value="" disabled selected>-- Select Total Passengers --</option>
+                                    <option value="" disabled selected>-- Select total passengers --</option>
                                     <?php for ($i = 1; $i <= 12; $i++): ?>
-                                        <option value="<?= $i ?>"><?= $i ?> Passenger<?= $i > 1 ? 's' : '' ?></option>
+                                        <option value="<?= $i ?>" <?= (int)$passengerCount === $i ? 'selected' : '' ?>><?= $i ?> Passenger<?= $i > 1 ? 's' : '' ?></option>
                                     <?php endfor; ?>
                                 </select>
+                                <div class="form-text">Include the trip leader in the passenger count. Maximum 12 passengers.</div>
                             </div>
                         </div>
 
@@ -140,15 +178,30 @@ require_once '../includes/navbar.php';
                         <!-- Step 2: Dynamic Passenger Manifest -->
                         <div id="manifestSection" class="d-none">
                             <h5 class="fw-bold text-primary mb-3">2. Passenger Manifest Details</h5>
-                            <p class="text-muted small mb-3">Please enter each passenger's accurate details. Passengers aged 12 and under receive the child fare; age 13 and above receive the adult fare.</p>
+                            <p class="text-muted small mb-3">Enter each passenger's name and ID exactly as shown on their travel document. Passengers aged 12 and under receive the child fare; age 13 and above receive the adult fare. Passenger 1 is the trip leader. For other passengers, you can copy the leader's emergency contact details.</p>
                             
                             <div id="passengerCardsContainer"></div>
-                            <div class="alert alert-info d-flex justify-content-between align-items-center">
-                                <span>Estimated booking fare</span>
-                                <strong>RM <span id="bookingFareTotal">0.00</span></strong>
+                            <div class="alert alert-info">
+                                <div class="d-flex justify-content-between gap-3">
+                                    <span>Passenger fare subtotal</span>
+                                    <strong>RM <span id="passengerFareSubtotal">0.00</span></strong>
+                                </div>
+                                <div id="minimumTopUpRow" class="d-none d-flex justify-content-between gap-3 mt-2">
+                                    <span>Minimum operating top-up</span>
+                                    <strong>RM <span id="minimumTopUpAmount">0.00</span></strong>
+                                </div>
+                                <hr class="my-2">
+                                <div class="d-flex justify-content-between gap-3">
+                                    <span>Estimated booking total</span>
+                                    <strong>RM <span id="bookingFareTotal">0.00</span></strong>
+                                </div>
                             </div>
+                            <div id="minimumFareNotice" class="alert alert-warning d-none" role="alert" aria-live="polite"></div>
 
-                            <button type="submit" id="submitBookingButton" class="btn btn-success btn-lg w-100 fw-bold mt-3 py-2">Submit Booking Request</button>
+                            <div class="d-flex gap-2 mt-3">
+                                <a href="<?= $_SESSION['role_name'] === 'Agent' ? '../dashboard/agent.php' : '../dashboard/tourist.php' ?>" class="btn btn-outline-secondary btn-lg flex-fill py-2">Cancel</a>
+                                <button type="submit" id="submitBookingButton" class="btn btn-success btn-lg flex-fill fw-bold py-2" disabled>Submit Booking Request</button>
+                            </div>
                         </div>
 
                     </form>
@@ -168,26 +221,56 @@ document.addEventListener('DOMContentLoaded', function() {
     const bookingForm = document.getElementById('bookingForm');
     const submitButton = document.getElementById('submitBookingButton');
     const fareRates = <?= json_encode($fareRates, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const submittedPassengers = <?= json_encode(array_values($passengersRaw), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const shouldRestoreSubmission = <?= json_encode($_SERVER['REQUEST_METHOD'] === 'POST' && $passengerCount !== false && $passengerCount > 0 && $passengerCount <= 12) ?>;
+    const submittedPassengerCount = <?= json_encode($passengerCount) ?>;
+    const passengerFareSubtotalElement = document.getElementById('passengerFareSubtotal');
     const fareTotalElement = document.getElementById('bookingFareTotal');
+    const minimumFareNotice = document.getElementById('minimumFareNotice');
+    const minimumTopUpRow = document.getElementById('minimumTopUpRow');
+    const minimumTopUpAmountElement = document.getElementById('minimumTopUpAmount');
+    const minimumTripFare = <?= json_encode(Booking::MINIMUM_TRIP_FARE) ?>;
 
     function updateBookingFare() {
         let total = 0;
         container.querySelectorAll('.passenger-card').forEach(function (card) {
             const nationality = card.querySelector('[name$="[nationality]"]').value.trim().toLowerCase();
-            const age = parseInt(card.querySelector('[name$="[age]"]').value, 10);
-            const group = nationality === 'malaysian' ? 'Malaysian' : 'Foreigner';
-            const type = Number.isInteger(age) && age <= 12 ? 'Child' : 'Adult';
+            const ageValue = card.querySelector('[name$="[age]"]').value;
+            const age = ageValue === '' ? NaN : Number(ageValue);
+            const fareDisplay = card.querySelector('.passenger-fare-display');
+            if (!nationality || !Number.isInteger(age) || age < 0 || age > 120) {
+                fareDisplay.classList.add('d-none');
+                return;
+            }
+
+            const group = nationality === 'malaysia' || nationality === 'malaysian' ? 'Malaysian' : 'Foreigner';
+            const type = age <= 12 ? 'Child' : 'Adult';
             total += Number(fareRates[group][type] || 0);
             card.querySelector('.passenger-fare').textContent = Number(fareRates[group][type] || 0).toFixed(2);
             card.querySelector('.passenger-category').textContent = type;
+            fareDisplay.classList.remove('d-none');
         });
-        fareTotalElement.textContent = total.toFixed(2);
+        total = Number(total.toFixed(2));
+        const operationalTopUp = Math.max(0, minimumTripFare - total);
+        const bookingTotal = total + operationalTopUp;
+        passengerFareSubtotalElement.textContent = total.toFixed(2);
+        minimumTopUpAmountElement.textContent = operationalTopUp.toFixed(2);
+        fareTotalElement.textContent = bookingTotal.toFixed(2);
+        const belowMinimum = total < minimumTripFare;
+        minimumFareNotice.classList.toggle('d-none', !belowMinimum);
+        minimumFareNotice.textContent = belowMinimum
+            ? 'Passenger fares are RM ' + total.toFixed(2) + ', below the RM ' + minimumTripFare.toFixed(2) + ' trip minimum. A RM ' + operationalTopUp.toFixed(2) + ' operating top-up will be added, bringing the booking total to RM ' + bookingTotal.toFixed(2) + '.'
+            : '';
+        minimumTopUpRow.classList.toggle('d-none', !belowMinimum);
+        submitButton.disabled = false;
+        submitButton.textContent = 'Submit Booking Request';
     }
 
     bookingForm.addEventListener('submit', function() {
         if (!bookingForm.checkValidity()) {
             return;
         }
+        updateBookingFare();
         submitButton.disabled = true;
         submitButton.textContent = 'Submitting Booking...';
     });
@@ -204,44 +287,65 @@ document.addEventListener('DOMContentLoaded', function() {
                 card.className = 'card mb-3 border-light bg-light shadow-sm passenger-card';
                 card.innerHTML = `
                     <div class="card-header bg-secondary text-white fw-semibold py-2">
-                        Passenger #${i + 1}
+                        Passenger #${i + 1}${i === 0 ? ' — Trip Leader' : ''}
                     </div>
                     <div class="card-body">
                         <div class="row g-3">
                             <div class="col-md-6">
-                                <label class="form-label small fw-semibold">Full Name (as in IC / Passport)</label>
-                                <input type="text" name="passengers[${i}][fullname]" class="form-control form-control-sm" required>
+                                <label class="form-label small fw-semibold">Full Name (as in MyKad / Passport) <span class="text-danger" aria-hidden="true">*</span></label>
+                                <input type="text" name="passengers[${i}][fullname]" class="form-control form-control-sm" autocomplete="name" required>
+                                <div class="form-text">Enter the passenger's full legal name.</div>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label small fw-semibold">MyKad / Passport Number</label>
+                                <label class="form-label small fw-semibold">MyKad / Passport Number <span class="text-danger" aria-hidden="true">*</span></label>
                                 <input type="text" name="passengers[${i}][id_no]" class="form-control form-control-sm" required>
+                                <div class="form-text">Enter the ID number exactly as printed on the document.</div>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-semibold">Nationality</label>
-                                <input type="text" name="passengers[${i}][nationality]" class="form-control form-control-sm passenger-nationality" value="Malaysian" required>
+                                <label class="form-label small fw-semibold">Nationality <span class="text-danger" aria-hidden="true">*</span></label>
+                                <select name="passengers[${i}][nationality]" class="form-select form-select-sm passenger-nationality" required>
+                                    <option value="" disabled selected>Select nationality</option>
+                                    <option value="Malaysia">Malaysia</option>
+                                    <option value="China">China</option>
+                                    <option value="Singapore">Singapore</option>
+                                    <option value="Hong Kong">Hong Kong</option>
+                                    <option value="Taiwan">Taiwan</option>
+                                    <option value="Korea">Korea</option>
+                                    <option value="Others">Others</option>
+                                </select>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-semibold">Gender</label>
+                                <label class="form-label small fw-semibold">Gender <span class="text-danger" aria-hidden="true">*</span></label>
                                 <select name="passengers[${i}][gender]" class="form-select form-select-sm" required>
                                     <option value="Male">Male</option>
                                     <option value="Female">Female</option>
                                 </select>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-semibold">Age</label>
-                                <input type="number" name="passengers[${i}][age]" class="form-control form-control-sm passenger-age" min="0" max="120" required>
+                                <label class="form-label small fw-semibold">Age <span class="text-danger" aria-hidden="true">*</span></label>
+                                <input type="number" name="passengers[${i}][age]" class="form-control form-control-sm passenger-age" min="0" max="120" step="1" required>
+                                <div class="form-text">Age 12 and under is charged at the child fare.</div>
+                            </div>
+                            ${i > 0 ? `
+                            <div class="col-12">
+                                <div class="form-check">
+                                    <input type="checkbox" class="form-check-input same-leader-contact" id="sameLeaderContact${i}">
+                                    <label class="form-check-label small" for="sameLeaderContact${i}">Use the same emergency contact as Passenger 1 (Trip Leader) <span class="text-muted">(optional)</span></label>
+                                </div>
+                            </div>
+                            ` : ''}
+                            <div class="col-md-6">
+                                <label class="form-label small fw-semibold">Emergency Contact Name <span class="text-danger" aria-hidden="true">*</span></label>
+                                <input type="text" name="passengers[${i}][contact_name]" class="form-control form-control-sm emergency-contact-name" required>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label small fw-semibold">Emergency Contact Name</label>
-                                <input type="text" name="passengers[${i}][contact_name]" class="form-control form-control-sm" required>
+                                <label class="form-label small fw-semibold">Emergency Contact Phone No. <span class="text-danger" aria-hidden="true">*</span></label>
+                                <input type="tel" name="passengers[${i}][contact]" class="form-control form-control-sm emergency-contact-phone" inputmode="tel" maxlength="26" pattern="\\+?[0-9][0-9 ().-]{5,24}" title="Use 7 to 15 digits. Spaces, parentheses, periods, hyphens, and a leading + are allowed." required>
+                                <div class="form-text">Use 7 to 15 digits, for example +60123456789.</div>
                             </div>
-                            <div class="col-md-6">
-                                <label class="form-label small fw-semibold">Emergency Contact Phone No.</label>
-                                <input type="text" name="passengers[${i}][contact]" class="form-control form-control-sm" required>
-                            </div>
-                            <div class="col-md-6">
+                            <div class="col-md-6 passenger-fare-display d-none">
                                 <span class="form-label small fw-semibold">Fare category</span>
-                                <div><span class="passenger-category">Adult</span> — RM <span class="passenger-fare">0.00</span></div>
+                                <div><span class="passenger-category"></span> — RM <span class="passenger-fare"></span></div>
                             </div>
                         </div>
                     </div>
@@ -258,7 +362,65 @@ document.addEventListener('DOMContentLoaded', function() {
         if (event.target.matches('.passenger-age, .passenger-nationality')) {
             updateBookingFare();
         }
+        if (event.target.matches('.emergency-contact-name, .emergency-contact-phone')) {
+            syncLeaderEmergencyContact();
+        }
     });
+    container.addEventListener('change', function (event) {
+        if (event.target.matches('.passenger-nationality')) {
+            updateBookingFare();
+        }
+        if (event.target.matches('.same-leader-contact')) {
+            syncLeaderEmergencyContact();
+        }
+    });
+
+    function syncLeaderEmergencyContact() {
+        const leaderCard = container.querySelector('.passenger-card');
+        if (!leaderCard) {
+            return;
+        }
+
+        const leaderName = leaderCard.querySelector('.emergency-contact-name').value;
+        const leaderPhone = leaderCard.querySelector('.emergency-contact-phone').value;
+        container.querySelectorAll('.passenger-card').forEach(function (card, index) {
+            if (index === 0) {
+                return;
+            }
+            const useLeaderContact = card.querySelector('.same-leader-contact');
+            const nameField = card.querySelector('.emergency-contact-name');
+            const phoneField = card.querySelector('.emergency-contact-phone');
+            nameField.readOnly = useLeaderContact.checked;
+            phoneField.readOnly = useLeaderContact.checked;
+            if (useLeaderContact.checked) {
+                nameField.value = leaderName;
+                phoneField.value = leaderPhone;
+            }
+        });
+    }
+
+    if (shouldRestoreSubmission) {
+        passengerSelect.value = String(submittedPassengerCount);
+        passengerSelect.dispatchEvent(new Event('change'));
+        container.querySelectorAll('.passenger-card').forEach(function (card, index) {
+            const submittedPassenger = submittedPassengers[index];
+            if (!submittedPassenger || typeof submittedPassenger !== 'object') {
+                return;
+            }
+            ['fullname', 'id_no', 'nationality', 'gender', 'age', 'contact_name', 'contact'].forEach(function (field) {
+                const value = submittedPassenger[field];
+                if (typeof value !== 'string' && typeof value !== 'number') {
+                    return;
+                }
+                const input = card.querySelector('[name="passengers[' + index + '][' + field + ']"]');
+                if (input) {
+                    input.value = String(value);
+                }
+            });
+        });
+        syncLeaderEmergencyContact();
+        updateBookingFare();
+    }
 });
 </script>
 
