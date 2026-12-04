@@ -115,8 +115,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($res['success']) {
                 unset($_SESSION['booking_form_token']);
                 $redirectPage = ($_SESSION['role_name'] === 'Agent') ? '../dashboard/agent.php' : '../dashboard/tourist.php';
-                $bookingStatus = ($res['admin_approval'] ?? 'Pending') === 'Approved' ? 'auto_approved' : 'booked';
-                header("Location: " . $redirectPage . "?status=" . $bookingStatus);
+                header("Location: " . $redirectPage . "?status=booked");
                 exit;
             } else {
                 $errors[] = $res['message'];
@@ -187,12 +186,12 @@ require_once '../includes/navbar.php';
                                     <strong>RM <span id="passengerFareSubtotal">0.00</span></strong>
                                 </div>
                                 <div id="minimumTopUpRow" class="d-none d-flex justify-content-between gap-3 mt-2">
-                                    <span>Minimum operating top-up</span>
+                                    <span>Possible operating top-up (not charged)</span>
                                     <strong>RM <span id="minimumTopUpAmount">0.00</span></strong>
                                 </div>
                                 <hr class="my-2">
                                 <div class="d-flex justify-content-between gap-3">
-                                    <span>Estimated booking total</span>
+                                    <span>Booking total (passenger fares only)</span>
                                     <strong>RM <span id="bookingFareTotal">0.00</span></strong>
                                 </div>
                             </div>
@@ -233,7 +232,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function updateBookingFare() {
         let total = 0;
-        container.querySelectorAll('.passenger-card').forEach(function (card) {
+        const passengerCards = container.querySelectorAll('.passenger-card');
+        let completeFareCount = 0;
+        passengerCards.forEach(function (card) {
             const nationality = card.querySelector('[name$="[nationality]"]').value.trim().toLowerCase();
             const ageValue = card.querySelector('[name$="[age]"]').value;
             const age = ageValue === '' ? NaN : Number(ageValue);
@@ -246,20 +247,21 @@ document.addEventListener('DOMContentLoaded', function() {
             const group = nationality === 'malaysia' || nationality === 'malaysian' ? 'Malaysian' : 'Foreigner';
             const type = age <= 12 ? 'Child' : 'Adult';
             total += Number(fareRates[group][type] || 0);
+            completeFareCount += 1;
             card.querySelector('.passenger-fare').textContent = Number(fareRates[group][type] || 0).toFixed(2);
             card.querySelector('.passenger-category').textContent = type;
             fareDisplay.classList.remove('d-none');
         });
         total = Number(total.toFixed(2));
-        const operationalTopUp = Math.max(0, minimumTripFare - total);
-        const bookingTotal = total + operationalTopUp;
+        const allFaresReady = passengerCards.length > 0 && completeFareCount === passengerCards.length;
+        const potentialTopUp = allFaresReady ? Math.max(0, minimumTripFare - total) : 0;
         passengerFareSubtotalElement.textContent = total.toFixed(2);
-        minimumTopUpAmountElement.textContent = operationalTopUp.toFixed(2);
-        fareTotalElement.textContent = bookingTotal.toFixed(2);
-        const belowMinimum = total < minimumTripFare;
+        minimumTopUpAmountElement.textContent = potentialTopUp.toFixed(2);
+        fareTotalElement.textContent = total.toFixed(2);
+        const belowMinimum = allFaresReady && total < minimumTripFare;
         minimumFareNotice.classList.toggle('d-none', !belowMinimum);
         minimumFareNotice.textContent = belowMinimum
-            ? 'Passenger fares are RM ' + total.toFixed(2) + ', below the RM ' + minimumTripFare.toFixed(2) + ' trip minimum. A RM ' + operationalTopUp.toFixed(2) + ' operating top-up will be added, bringing the booking total to RM ' + bookingTotal.toFixed(2) + '.'
+            ? 'Passenger fares are RM ' + total.toFixed(2) + ', below the RM ' + minimumTripFare.toFixed(2) + ' minimum operating cost. If this booking cannot be combined with other passengers, you may need to pay an additional RM ' + potentialTopUp.toFixed(2) + '. No top-up is charged now.'
             : '';
         minimumTopUpRow.classList.toggle('d-none', !belowMinimum);
         submitButton.disabled = false;

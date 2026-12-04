@@ -10,6 +10,8 @@ $database = new Database();
 $db = $database->connect();
 $bookingObj = new Booking($db);
 $myBookings = $bookingObj->getBookingsByUser($_SESSION['user_id']);
+$tripTimezone = new DateTimeZone('Asia/Kuala_Lumpur');
+$todayMalaysia = (new DateTimeImmutable('now', $tripTimezone))->format('Y-m-d');
 
 $pageTitle = "Agent Portal";
 require_once '../includes/header.php';
@@ -25,12 +27,7 @@ require_once '../includes/navbar.php';
         <a href="../booking/create.php" class="btn btn-primary fw-bold">+ New Booking</a>
     </div>
 
-    <?php if (isset($_GET['status']) && $_GET['status'] === 'auto_approved'): ?>
-        <div class="alert alert-success alert-dismissible fade show" role="alert">
-            <strong>Booking Approved!</strong> The new booking was approved automatically and is being prepared for boat assignment.
-            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
-        </div>
-    <?php elseif (isset($_GET['status']) && $_GET['status'] === 'booked'): ?>
+    <?php if (isset($_GET['status']) && $_GET['status'] === 'booked'): ?>
         <div class="alert alert-success alert-dismissible fade show" role="alert">
             <strong>Booking Submitted Successfully!</strong> The request is pending review by system administration.
             <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
@@ -78,7 +75,7 @@ require_once '../includes/navbar.php';
                             <th>Passengers</th>
                             <th>Admin Approval</th>
                             <th>Trip / Boat Status</th>
-                            <th>Total Booking Amount</th>
+                            <th>Current Total Due</th>
                             <th>Created On</th>
                             <th class="text-end">Action</th>
                         </tr></thead>
@@ -87,7 +84,13 @@ require_once '../includes/navbar.php';
                             <?php
                                 $tripStatus = $b['b_status'] ?? 'Pending';
                                 $adminStatus = $b['b_admin_approval'] ?? 'Pending';
+                                if ($tripStatus === 'Cancelled') {
+                                    $adminStatus = 'Cancelled';
+                                }
                                 $hasBoat = !empty($b['boat_id']) && $b['boat_id'] != 0;
+                                $hasTripGroup = !empty($b['trip_group_id']);
+                                $isTripDay = $b['b_date'] <= $todayMalaysia;
+                                $currentTotalDue = (float)($b['current_total_due'] ?? $b['b_totaloutstandingbalance']);
                             ?>
                             <tr class="booking-summary-row" tabindex="0" role="button" data-summary-template="booking-summary-<?= (int)$b['booking_id'] ?>" aria-label="View summary for booking BK-<?= (int)$b['booking_id'] ?>">
                                 <td class="fw-bold">#BK-<?= str_pad((int)$b['booking_id'], 4, '0', STR_PAD_LEFT) ?></td>
@@ -119,14 +122,25 @@ require_once '../includes/navbar.php';
                                     <?php elseif ($adminStatus === 'Rejected'): ?>
                                         <span class="text-muted small">N/A</span>
                                     <?php elseif ($adminStatus === 'Approved' && !$hasBoat): ?>
-                                        <span class="badge bg-info text-dark">🌊 Approved - Searching Boatman</span>
+                                        <span class="badge bg-info text-dark"><?= $hasTripGroup ? 'Grouped - Awaiting Boatman' : 'Approved - Awaiting Trip Group' ?></span>
                                     <?php elseif ($tripStatus === 'Confirmed' && $hasBoat): ?>
                                         <span class="badge bg-primary">⚓ Confirmed &amp; Boat Assigned</span>
                                     <?php else: ?>
                                         <span class="badge bg-secondary"><?= htmlspecialchars($tripStatus) ?></span>
                                     <?php endif; ?>
                                 </td>
-                                <td class="fw-semibold">RM <?= number_format((float)$b['b_totaloutstandingbalance'], 2) ?></td>
+                                <td class="fw-semibold">
+                                    RM <?= number_format($currentTotalDue, 2) ?>
+                                    <?php if (!empty($b['trip_group_top_up_share'])): ?>
+                                        <div class="small text-muted">
+                                            <?= !empty($b['trip_group_bill_is_final']) ? 'Final' : 'Estimated' ?>
+                                            group top-up share: RM <?= number_format((float)$b['trip_group_top_up_share'], 2) ?>
+                                        </div>
+                                    <?php endif; ?>
+                                    <?php if (!empty($b['trip_group_top_up_share']) && empty($b['trip_group_bill_is_final'])): ?>
+                                        <div class="small text-muted">Final amount is set at 12:00 AM on the trip date.</div>
+                                    <?php endif; ?>
+                                </td>
                                 <td class="small text-muted"><?= date('d M Y, h:i A', strtotime($b['created_at'])) ?></td>
                                 <td class="text-end">
                                     <div class="d-inline-flex flex-wrap justify-content-end gap-1">
@@ -136,10 +150,19 @@ require_once '../includes/navbar.php';
                                         <?php if ($adminStatus === 'Rejected'): ?>
                                             <a href="../booking/create.php" class="btn btn-sm btn-primary">Rebook</a>
                                         <?php elseif (in_array($adminStatus, ['Pending', 'Approved'], true) && !in_array($tripStatus, ['Cancelled', 'Completed'], true)): ?>
-                                            <form action="../booking/cancel.php" method="POST" class="d-inline" onsubmit="return confirm('Cancel this trip booking?');">
-                                                <input type="hidden" name="booking_id" value="<?= (int)$b['booking_id'] ?>">
-                                                <button type="submit" class="btn btn-sm btn-outline-danger">Cancel Trip</button>
-                                            </form>
+                                            <?php if ($adminStatus === 'Pending' || !$isTripDay): ?>
+                                                <form action="../booking/cancel.php" method="POST" class="d-inline" onsubmit="return confirm('Cancel this trip booking?');">
+                                                    <input type="hidden" name="booking_id" value="<?= (int)$b['booking_id'] ?>">
+                                                    <button type="submit" class="btn btn-sm btn-outline-danger">Cancel Trip</button>
+                                                </form>
+                                            <?php else: ?>
+                                                <a
+                                                    class="btn btn-sm btn-outline-warning"
+                                                    href="https://wa.me/<?= rawurlencode(ADMIN_WHATSAPP_NUMBER) ?>?text=<?= rawurlencode('Hello, I need help with booking BK-' . str_pad((int)$b['booking_id'], 4, '0', STR_PAD_LEFT) . ' on ' . $b['b_date'] . '.') ?>"
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                >Contact Admin</a>
+                                            <?php endif; ?>
                                         <?php elseif ($adminStatus !== 'Rejected'): ?>
                                             <span class="text-muted small">Unavailable</span>
                                         <?php endif; ?>

@@ -12,45 +12,54 @@ $dashboardByRole = [
 ];
 $dashboardPage = $dashboardByRole[$role] ?? '';
 
+require_once __DIR__ . '/../classes/Database.php';
+require_once __DIR__ . '/../classes/Notification.php';
+if (!isset($db) || !($db instanceof PDO)) {
+    $db = (new Database())->connect();
+}
+$notificationService = new Notification($db);
+$unreadNotificationCount = $notificationService->getUnreadCount((int)($_SESSION['user_id'] ?? 0));
+
 $navigation = [
     'Admin' => [
         'Main' => [
-            ['label' => 'Dashboard', 'href' => 'dashboard/admin.php', 'icon' => '▦', 'page' => 'admin.php'],
-            ['label' => 'Review Bookings', 'href' => 'admin/approve_bookings.php', 'icon' => '▣', 'page' => 'approve_bookings.php'],
-            ['label' => 'Activities & Pricing', 'href' => 'admin/manage_activities.php', 'icon' => '≋', 'page' => 'manage_activities.php'],
-            ['label' => 'Review Vessels & Boatmen', 'href' => 'admin/manage_boats.php', 'icon' => '⚓', 'page' => 'manage_boats.php'],
-            ['label' => 'Financial Ledger', 'href' => 'admin/ledger.php', 'icon' => '$', 'page' => 'ledger.php'],
-            ['label' => 'Reports & Analytics', 'href' => 'admin/report.php', 'icon' => '▥', 'page' => 'report.php'],
-            ['label' => 'Passenger Manifests', 'href' => 'admin/manifests.php', 'icon' => '▤', 'page' => 'manifests.php'],
-            ['label' => 'Booking Fares', 'href' => 'admin/manage_booking_fares.php', 'icon' => '◈', 'page' => 'manage_booking_fares.php'],
+            ['label' => 'Dashboard', 'href' => 'dashboard/admin.php', 'page' => 'admin.php'],
+            ['label' => 'Review Bookings', 'href' => 'admin/approve_bookings.php', 'page' => 'approve_bookings.php'],
+            ['label' => 'Trip Grouping', 'href' => 'admin/trip_groups.php', 'page' => 'trip_groups.php'],
+            ['label' => 'Activities & Pricing', 'href' => 'admin/manage_activities.php', 'page' => 'manage_activities.php'],
+            ['label' => 'Review Vessels & Boatmen', 'href' => 'admin/manage_boats.php', 'page' => 'manage_boats.php'],
+            ['label' => 'Financial Ledger', 'href' => 'admin/ledger.php', 'page' => 'ledger.php'],
+            ['label' => 'Reports & Analytics', 'href' => 'admin/report.php', 'page' => 'report.php'],
+            ['label' => 'Passenger Manifests', 'href' => 'admin/manifests.php', 'page' => 'manifests.php'],
+            ['label' => 'Booking Fares', 'href' => 'admin/manage_booking_fares.php', 'page' => 'manage_booking_fares.php'],
         ],
     ],
     'Agent' => [
         'Main' => [
-            ['label' => 'Dashboard & Bookings', 'href' => 'dashboard/agent.php', 'icon' => '▦', 'page' => 'agent.php'],
-            ['label' => 'New Booking', 'href' => 'booking/create.php', 'icon' => '+', 'page' => 'create.php'],
-            ['label' => 'Itinerary & Activities', 'href' => 'booking/trip_details.php', 'icon' => '≋', 'page' => 'trip_details.php'],
+            ['label' => 'Dashboard & Bookings', 'href' => 'dashboard/agent.php', 'page' => 'agent.php'],
+            ['label' => 'New Booking', 'href' => 'booking/create.php', 'page' => 'create.php'],
+            ['label' => 'Itinerary & Activities', 'href' => 'booking/trip_details.php', 'page' => 'trip_details.php'],
         ],
     ],
     'Tourist' => [
         'Main' => [
-            ['label' => 'My Bookings', 'href' => 'dashboard/tourist.php', 'icon' => '▦', 'page' => 'tourist.php'],
-            ['label' => 'Book a Trip', 'href' => 'booking/create.php', 'icon' => '+', 'page' => 'create.php'],
-            ['label' => 'Itinerary & Activities', 'href' => 'booking/trip_details.php', 'icon' => '≋', 'page' => 'trip_details.php'],
+            ['label' => 'My Bookings', 'href' => 'dashboard/tourist.php', 'page' => 'tourist.php'],
+            ['label' => 'Book a Trip', 'href' => 'booking/create.php', 'page' => 'create.php'],
+            ['label' => 'Itinerary & Activities', 'href' => 'booking/trip_details.php', 'page' => 'trip_details.php'],
         ],
     ],
     'Boatman' => [
         'Main' => [
-            ['label' => 'Trip Dashboard', 'href' => 'dashboard/boatman.php', 'icon' => '▦', 'page' => 'boatman.php'],
-            ['label' => 'Vessel Profile', 'href' => 'boatman/my_boat.php', 'icon' => '⚓', 'page' => 'my_boat.php'],
+            ['label' => 'Trip Dashboard', 'href' => 'dashboard/boatman.php', 'page' => 'boatman.php'],
+            ['label' => 'Vessel Profile', 'href' => 'boatman/my_boat.php', 'page' => 'my_boat.php'],
         ],
     ],
 ];
 
 $menuGroups = $navigation[$role] ?? [];
 $menuGroups['Account'] = [
-    ['label' => 'My Profile', 'href' => 'profile.php', 'icon' => '♙', 'page' => 'profile.php'],
-    ['label' => 'Sign Out', 'href' => 'auth/logout.php', 'icon' => '↪', 'page' => 'logout.php'],
+    ['label' => 'My Profile', 'href' => 'profile.php', 'page' => 'profile.php'],
+    ['label' => 'Sign Out', 'href' => 'auth/logout.php', 'page' => 'logout.php'],
 ];
 ?>
 <aside class="app-sidebar" id="appSidebar" aria-label="Main navigation">
@@ -70,7 +79,6 @@ $menuGroups['Account'] = [
                         <?= $isActive ? 'aria-current="page"' : '' ?>
                         title="<?= htmlspecialchars($item['label']) ?>"
                     >
-                        <span class="app-menu-icon" aria-hidden="true"><?= htmlspecialchars($item['icon']) ?></span>
                         <span class="app-menu-label"><?= htmlspecialchars($item['label']) ?></span>
                     </a>
                 <?php endforeach; ?>
@@ -92,6 +100,12 @@ $menuGroups['Account'] = [
         <span class="visually-hidden">Find a menu item</span>
         <input id="menuSearch" type="search" placeholder="Search menu items..." autocomplete="off">
     </label>
+    <a class="app-notification-link" href="<?= htmlspecialchars($appBasePath) ?>notifications.php" aria-label="Notifications<?= $unreadNotificationCount ? ', ' . $unreadNotificationCount . ' unread' : '' ?>">
+        <span class="app-notification-label">Notifications</span>
+        <?php if ($unreadNotificationCount > 0): ?>
+            <span class="app-notification-count"><?= $unreadNotificationCount > 99 ? '99+' : $unreadNotificationCount ?></span>
+        <?php endif; ?>
+    </a>
     <div class="app-topbar-user">
         <span class="app-topbar-greeting">Welcome, <?= htmlspecialchars($userName) ?></span>
         <span class="app-avatar" aria-hidden="true"><?= htmlspecialchars(strtoupper(substr($userName, 0, 1))) ?></span>

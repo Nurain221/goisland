@@ -1,5 +1,6 @@
 <?php
 // classes/Booking.php
+require_once __DIR__ . '/Notification.php';
 
 class Booking {
     public const MINIMUM_TRIP_FARE = 500;
@@ -94,26 +95,18 @@ class Booking {
             }
 
             $passengerFareTotal = round($passengerFareTotal, 2);
-            $operationalTopUp = round(max(0, self::MINIMUM_TRIP_FARE - $passengerFareTotal), 2);
-            $bookingTotal = $passengerFareTotal + $operationalTopUp;
-            $approvalSetting = $this->db->prepare("
-                SELECT setting_value
-                FROM app_settings
-                WHERE setting_key = 'auto_booking_approval_enabled'
-            ");
-            $approvalSetting->execute();
-            $adminApproval = $approvalSetting->fetchColumn() === '1' ? 'Approved' : 'Pending';
+            $potentialTopUp = round(max(0, self::MINIMUM_TRIP_FARE - $passengerFareTotal), 2);
+            $bookingTotal = $passengerFareTotal;
 
             // 1. Insert master record into bookings table
             $sqlBooking = "INSERT INTO bookings
                            (user_id, b_date, b_passengercount, b_booking_total, b_totaloutstandingbalance, b_status, b_admin_approval)
-                           VALUES (:user_id, :b_date, :b_passengercount, 0, 0, 'Pending', :admin_approval)";
+                           VALUES (:user_id, :b_date, :b_passengercount, 0, 0, 'Pending', 'Pending')";
             $stmtBooking = $this->db->prepare($sqlBooking);
             $stmtBooking->execute([
                 ':user_id'          => $userId,
                 ':b_date'          => $bookingDate,
                 ':b_passengercount' => $passengerCount,
-                ':admin_approval'   => $adminApproval
             ]);
 
             $bookingId = $this->db->lastInsertId();
@@ -158,6 +151,14 @@ class Booking {
                 ':booking_id' => $bookingId,
             ]);
 
+            $notifications = new Notification($this->db);
+            $notifications->notifyBookingParties(
+                (int)$bookingId,
+                'Booking submitted',
+                "Booking #BK-{$bookingId} was submitted and is waiting for admin review.",
+                'admin/approve_bookings.php'
+            );
+
             // Commit all changes
             $this->db->commit();
             return [
@@ -165,8 +166,8 @@ class Booking {
                 'booking_id' => $bookingId,
                 'booking_total' => round($bookingTotal, 2),
                 'passenger_fare_total' => $passengerFareTotal,
-                'operational_top_up' => $operationalTopUp,
-                'admin_approval' => $adminApproval,
+                'potential_operational_top_up' => $potentialTopUp,
+                'admin_approval' => 'Pending',
             ];
 
         } catch (Exception $e) {
@@ -222,18 +223,128 @@ class Booking {
             $addonsByBooking[(int)$addon['booking_id']][] = $addon;
         }
 
+        $groupIds = array_values(array_unique(array_filter(array_map('intval', array_column($bookings, 'trip_group_id')))));
+        $groupBillingByBookingId = [];
+        if ($groupIds) {
+            $groupPlaceholders = implode(',', array_fill(0, count($groupIds), '?'));
+            $groupMembersStmt = $this->db->prepare("
+                SELECT b.booking_id, b.trip_group_id, b.b_date, tg.status AS group_status,
+                       b.b_booking_total, b.b_totaloutstandingbalance,
+                       COALESCE(SUM(pm.p_fare), 0) AS passenger_fare_total,
+                       COUNT(pm.passenger_id) AS passenger_count,
+                       COALESCE(activity_totals.activity_total, 0) AS activity_total
+                FROM bookings b
+                JOIN trip_groups tg
+                  ON tg.trip_group_id = b.trip_group_id
+                 AND tg.status IN ('Open', 'Assigned')
+                LEFT JOIN passenger_manifest pm ON pm.booking_id = b.booking_id
+                LEFT JOIN (
+                    SELECT booking_id, SUM(AO_subtotal) AS activity_total
+                    FROM ActivityAddOn
+                    GROUP BY booking_id
+                ) activity_totals ON activity_totals.booking_id = b.booking_id
+                WHERE b.trip_group_id IN ($groupPlaceholders)
+                  AND b.b_status IN ('Pending', 'Confirmed', 'Completed')
+                GROUP BY b.booking_id, b.trip_group_id, b.b_date,
+                         b.b_booking_total, b.b_totaloutstandingbalance, tg.status,
+                         activity_totals.activity_total
+                ORDER BY b.trip_group_id, b.booking_id
+            ");
+            $groupMembersStmt->execute($groupIds);
+            $membersByGroup = [];
+            foreach ($groupMembersStmt->fetchAll() as $member) {
+                $membersByGroup[(int)$member['trip_group_id']][] = $member;
+            }
+
+            $timezone = new DateTimeZone('Asia/Kuala_Lumpur');
+            $today = (new DateTimeImmutable('now', $timezone))->format('Y-m-d');
+            foreach ($membersByGroup as $groupId => $members) {
+                $allocation = self::calculateGroupMinimumTopUpShares($members);
+                foreach ($members as $member) {
+                    $bookingId = (int)$member['booking_id'];
+                    $isAssigned = $member['group_status'] === 'Assigned';
+                    $fareCents = (int)round((float)$member['passenger_fare_total'] * 100);
+                    $topUpShareCents = $isAssigned
+                        ? $allocation['top_up_shares'][$bookingId]
+                        : null;
+                    $finalBookingTotalCents = $fareCents + (int)$topUpShareCents;
+                    $activityCents = (int)round((float)$member['activity_total'] * 100);
+                    $currentTotalCents = $isAssigned
+                        ? $finalBookingTotalCents + $activityCents
+                        : (int)round((float)$member['b_totaloutstandingbalance'] * 100);
+
+                    $groupBillingByBookingId[$bookingId] = [
+                        'passenger_fare_total' => $allocation['passenger_fare_total'],
+                        'passenger_count' => $allocation['passenger_count'],
+                        'top_up_share' => $topUpShareCents === null ? null : $topUpShareCents / 100,
+                        'current_total_due' => $currentTotalCents / 100,
+                        'is_assigned' => $isAssigned,
+                        'is_final' => $isAssigned && $member['b_date'] <= $today,
+                    ];
+                }
+            }
+        }
+
         foreach ($bookings as &$booking) {
             $bookingId = (int)$booking['booking_id'];
             $booking['passengers'] = $passengersByBooking[$bookingId] ?? [];
             $booking['addons'] = $addonsByBooking[$bookingId] ?? [];
+            $groupBilling = $groupBillingByBookingId[$bookingId] ?? null;
+            $booking['trip_group_passenger_fare_total'] = $groupBilling['passenger_fare_total'] ?? null;
+            $booking['trip_group_passenger_count'] = $groupBilling['passenger_count'] ?? null;
+            $booking['trip_group_top_up_share'] = $groupBilling['top_up_share'] ?? null;
+            $booking['trip_group_is_assigned'] = $groupBilling['is_assigned'] ?? false;
+            $booking['trip_group_bill_is_final'] = $groupBilling['is_final'] ?? false;
+            $booking['current_total_due'] = $groupBilling['current_total_due']
+                ?? (float)$booking['b_totaloutstandingbalance'];
         }
         unset($booking);
 
         return $bookings;
     }
 
+    public static function calculateGroupMinimumTopUpShares(array $members) {
+        if (!$members) {
+            throw new InvalidArgumentException('A trip group must contain at least one booking.');
+        }
+
+        $passengerFareCents = 0;
+        $passengerCount = 0;
+        foreach ($members as $member) {
+            $memberPassengerCount = (int)$member['passenger_count'];
+            if ($memberPassengerCount < 1) {
+                throw new InvalidArgumentException('Every trip group booking must have at least one passenger.');
+            }
+            $passengerFareCents += (int)round((float)$member['passenger_fare_total'] * 100);
+            $passengerCount += $memberPassengerCount;
+        }
+
+        $topUpCents = max(0, self::MINIMUM_TRIP_FARE * 100 - $passengerFareCents);
+        $shares = [];
+        $allocatedCents = 0;
+        foreach ($members as $member) {
+            $bookingId = (int)$member['booking_id'];
+            $shareCents = intdiv($topUpCents * (int)$member['passenger_count'], $passengerCount);
+            $shares[$bookingId] = $shareCents;
+            $allocatedCents += $shareCents;
+        }
+
+        $remainingCents = $topUpCents - $allocatedCents;
+        $bookingIds = array_keys($shares);
+        sort($bookingIds, SORT_NUMERIC);
+        foreach (array_slice($bookingIds, 0, $remainingCents) as $bookingId) {
+            $shares[$bookingId]++;
+        }
+
+        return [
+            'passenger_fare_total' => $passengerFareCents / 100,
+            'passenger_count' => $passengerCount,
+            'top_up_shares' => $shares,
+        ];
+    }
+
     public function cancelBooking($bookingId, $userId) {
-        $sql = "SELECT booking_id, b_date, b_status, b_admin_approval
+        $sql = "SELECT booking_id, b_date, b_status, b_admin_approval, trip_group_id
                 FROM bookings
                 WHERE booking_id = :booking_id AND user_id = :user_id";
         $stmt = $this->db->prepare($sql);
@@ -277,16 +388,104 @@ class Booking {
             $updateParams[':today'] = $now->format('Y-m-d');
         }
 
-        $update = "UPDATE bookings
-                   SET b_status = 'Cancelled', b_admin_approval = 'Cancelled'
-                   WHERE booking_id = :booking_id AND user_id = :user_id
-                     AND {$approvalCondition}
-                     AND b_status NOT IN ('Cancelled', 'Completed')";
-        $updateStmt = $this->db->prepare($update);
-        $updated = $updateStmt->execute($updateParams);
+        $tripGroupId = (int)($booking['trip_group_id'] ?? 0);
+        $this->db->beginTransaction();
+        try {
+            if ($tripGroupId > 0) {
+                $groupLock = $this->db->prepare("
+                    SELECT trip_group_id
+                    FROM trip_groups
+                    WHERE trip_group_id = :trip_group_id
+                    FOR UPDATE
+                ");
+                $groupLock->execute([':trip_group_id' => $tripGroupId]);
+            }
 
-        if (!$updated || $updateStmt->rowCount() === 0) {
-            return ['success' => false, 'message' => 'Booking could not be cancelled.', 'code' => 'failed'];
+            $currentGroupStmt = $this->db->prepare("
+                SELECT trip_group_id
+                FROM bookings
+                WHERE booking_id = :booking_id AND user_id = :user_id
+                FOR UPDATE
+            ");
+            $currentGroupStmt->execute([
+                ':booking_id' => $bookingId,
+                ':user_id' => $userId,
+            ]);
+            $currentGroupId = (int)$currentGroupStmt->fetchColumn();
+            if ($currentGroupId !== $tripGroupId) {
+                $this->db->rollBack();
+                return ['success' => false, 'message' => 'The booking changed while cancellation was starting. Refresh and try again.', 'code' => 'changed'];
+            }
+            if (!$awaitingApproval) {
+                $now = new DateTimeImmutable('now', $tripTimezone);
+                $departure = DateTimeImmutable::createFromFormat('!Y-m-d', $booking['b_date'], $tripTimezone);
+                if ($departure === false || $now >= $departure) {
+                    $this->db->rollBack();
+                    return [
+                        'success' => false,
+                        'message' => 'Cancellation is available only until the day before your trip. Please contact admin on WhatsApp.',
+                        'code' => 'contact_admin',
+                    ];
+                }
+            }
+
+            $update = "UPDATE bookings
+                       SET b_status = 'Cancelled',
+                           trip_group_id = NULL
+                       WHERE booking_id = :booking_id AND user_id = :user_id
+                         AND {$approvalCondition}
+                         AND b_status NOT IN ('Cancelled', 'Completed')";
+            $updateStmt = $this->db->prepare($update);
+            $updated = $updateStmt->execute($updateParams);
+
+            if (!$updated || $updateStmt->rowCount() === 0) {
+                $this->db->rollBack();
+                return ['success' => false, 'message' => 'Booking could not be cancelled.', 'code' => 'failed'];
+            }
+
+            $groupStillActive = false;
+            if ($tripGroupId > 0) {
+                $remainingStmt = $this->db->prepare("
+                    SELECT COUNT(*)
+                    FROM bookings
+                    WHERE trip_group_id = :trip_group_id
+                      AND b_status <> 'Cancelled'
+                ");
+                $remainingStmt->execute([':trip_group_id' => $tripGroupId]);
+                $groupStillActive = (int)$remainingStmt->fetchColumn() > 0;
+                if (!$groupStillActive) {
+                    $cancelGroup = $this->db->prepare("
+                        UPDATE trip_groups
+                        SET status = 'Cancelled', boat_id = NULL
+                        WHERE trip_group_id = :trip_group_id
+                    ");
+                    $cancelGroup->execute([':trip_group_id' => $tripGroupId]);
+                }
+            }
+
+            $notifications = new Notification($this->db);
+            if ($groupStillActive) {
+                $notifications->notifyTripGroupOwners(
+                    $tripGroupId,
+                    'Trip group changed',
+                    "A booking in trip group #TG-{$tripGroupId} was cancelled. Your group and estimated balance may have changed.",
+                    'admin/trip_groups.php',
+                    [(int)$userId]
+                );
+            }
+            $notifications->notifyBookingParties(
+                (int)$bookingId,
+                'Booking cancelled',
+                "Booking #BK-{$bookingId} was cancelled.",
+                $tripGroupId > 0 ? 'admin/trip_groups.php' : 'admin/approve_bookings.php'
+            );
+
+            $this->db->commit();
+        } catch (Exception $error) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $error;
         }
 
         return ['success' => true, 'message' => 'Booking cancelled successfully.', 'code' => 'cancelled'];

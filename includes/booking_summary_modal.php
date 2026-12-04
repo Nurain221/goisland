@@ -14,7 +14,15 @@
         foreach ($booking['passengers'] as $passenger) {
             $passengerFareSubtotal += (float)$passenger['p_fare'];
         }
-        $operationalTopUp = max(0, (float)$booking['b_booking_total'] - $passengerFareSubtotal);
+        $recordedTopUp = max(0, (float)$booking['b_booking_total'] - $passengerFareSubtotal);
+        $tripGroupFareTotal = $booking['trip_group_passenger_fare_total'];
+        $hasTripGroup = $booking['trip_group_passenger_count'] !== null;
+        $hasAssignedTripGroup = !empty($booking['trip_group_is_assigned']);
+        $tripGroupTopUpShare = $booking['trip_group_top_up_share'];
+        $tripGroupBillIsFinal = !empty($booking['trip_group_bill_is_final']);
+        $currentTotalDue = (float)($booking['current_total_due'] ?? $booking['b_totaloutstandingbalance']);
+        $fareBasis = $tripGroupFareTotal !== null ? (float)$tripGroupFareTotal : $passengerFareSubtotal;
+        $potentialTopUp = max(0, Booking::MINIMUM_TRIP_FARE - $fareBasis);
     ?>
     <template id="booking-summary-<?= $bookingId ?>">
         <div class="row g-3 mb-3">
@@ -22,6 +30,9 @@
             <div class="col-sm-6"><strong>Passengers:</strong> <?= (int)$booking['b_passengercount'] ?></div>
             <div class="col-sm-6"><strong>Admin approval:</strong> <?= htmlspecialchars($booking['b_admin_approval'] ?? 'Pending') ?></div>
             <div class="col-sm-6"><strong>Trip status:</strong> <?= htmlspecialchars($booking['b_status'] ?? 'Pending') ?></div>
+            <?php if (!empty($booking['trip_group_id'])): ?>
+                <div class="col-sm-6"><strong>Trip group:</strong> #TG-<?= str_pad((int)$booking['trip_group_id'], 4, '0', STR_PAD_LEFT) ?></div>
+            <?php endif; ?>
         </div>
 
         <?php if (($booking['b_admin_approval'] ?? '') === 'Rejected' && !empty($booking['b_rejection_reason'])): ?>
@@ -51,12 +62,33 @@
                 </tbody>
                 <tfoot>
                     <tr><th colspan="3" class="text-end">Passenger fare subtotal</th><th class="text-end">RM <?= number_format($passengerFareSubtotal, 2) ?></th></tr>
-                    <?php if ($operationalTopUp > 0): ?>
-                        <tr><th colspan="3" class="text-end">Minimum operating top-up</th><th class="text-end">RM <?= number_format($operationalTopUp, 2) ?></th></tr>
+                    <?php if ($hasTripGroup): ?>
+                        <tr><th colspan="3" class="text-end">Combined trip group passenger fares</th><th class="text-end">RM <?= number_format((float)$tripGroupFareTotal, 2) ?></th></tr>
+                    <?php endif; ?>
+                    <?php if ($hasAssignedTripGroup): ?>
+                        <tr>
+                            <th colspan="3" class="text-end"><?= $tripGroupBillIsFinal ? 'Final group top-up share' : 'Estimated group top-up share' ?></th>
+                            <th class="text-end">RM <?= number_format((float)$tripGroupTopUpShare, 2) ?></th>
+                        </tr>
+                    <?php elseif ($recordedTopUp > 0): ?>
+                        <tr><th colspan="3" class="text-end">Operating top-up already included (existing booking)</th><th class="text-end">RM <?= number_format($recordedTopUp, 2) ?></th></tr>
+                    <?php elseif ($potentialTopUp > 0): ?>
+                        <tr><th colspan="3" class="text-end">Possible operating top-up (not charged)</th><th class="text-end">RM <?= number_format($potentialTopUp, 2) ?></th></tr>
                     <?php endif; ?>
                 </tfoot>
             </table>
         </div>
+        <?php if ($hasAssignedTripGroup && !$tripGroupBillIsFinal && (float)$tripGroupTopUpShare > 0): ?>
+            <p class="small text-muted">This is an estimate based on the accepted group's passenger count. The final amount is applied at 12:00 AM on the trip date.</p>
+        <?php elseif (!$hasAssignedTripGroup && $recordedTopUp <= 0 && $potentialTopUp > 0): ?>
+            <p class="small text-muted">
+                <?php if ($hasTripGroup): ?>
+                    This possible amount is based on the combined group's passenger fares. It is not included in the amount due.
+                <?php else: ?>
+                    This amount is only a possibility if this booking cannot be combined with other passengers. It is not included in the amount due.
+                <?php endif; ?>
+            </p>
+        <?php endif; ?>
 
         <h6 class="fw-bold mt-4">Activity add-ons</h6>
         <div class="table-responsive">
@@ -84,7 +116,7 @@
                 </tbody>
                 <tfoot>
                     <tr><th colspan="3" class="text-end">Activity subtotal</th><th class="text-end">RM <?= number_format($addonTotal, 2) ?></th></tr>
-                    <tr><th colspan="3" class="text-end">Total booking amount due</th><th class="text-end">RM <?= number_format((float)$booking['b_totaloutstandingbalance'], 2) ?></th></tr>
+                    <tr><th colspan="3" class="text-end">Total booking amount due</th><th class="text-end">RM <?= number_format($currentTotalDue, 2) ?></th></tr>
                 </tfoot>
             </table>
         </div>

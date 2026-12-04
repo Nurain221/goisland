@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/Notification.php';
 
 class WaterSportActivity {
     private $db;
@@ -157,6 +158,28 @@ class WaterSportActivity {
     public function saveAddOns($bookingId, $tripDate, $quantities) {
         try {
             $this->db->beginTransaction();
+            $bookingStmt = $this->db->prepare("
+                SELECT b_date, b_status, b_admin_approval, boat_id
+                FROM bookings
+                WHERE booking_id = :booking_id
+                FOR UPDATE
+            ");
+            $bookingStmt->execute([':booking_id' => $bookingId]);
+            $booking = $bookingStmt->fetch();
+            if (!$booking
+                || $booking['b_date'] !== $tripDate
+                || $booking['b_status'] !== 'Confirmed'
+                || $booking['b_admin_approval'] !== 'Approved'
+                || empty($booking['boat_id'])) {
+                throw new RuntimeException('Activities can only be changed for an approved trip with an assigned boat.');
+            }
+
+            $timezone = new DateTimeZone('Asia/Kuala_Lumpur');
+            $today = (new DateTimeImmutable('now', $timezone))->format('Y-m-d');
+            if ($booking['b_date'] <= $today) {
+                throw new RuntimeException('Activity add-ons are locked from 12:00 AM on the trip date.');
+            }
+
             $available = $this->getAvailable($tripDate);
             $availableIds = array_column($available, 'ActivityID');
 
@@ -231,6 +254,15 @@ class WaterSportActivity {
                                                SET b_totaloutstandingbalance = :total
                                                WHERE booking_id = :booking_id");
             $balanceStmt->execute([':total' => $total, ':booking_id' => $bookingId]);
+
+            $notifications = new Notification($this->db);
+            $notifications->notifyBookingParties(
+                (int)$bookingId,
+                'Activity add-ons updated',
+                "Activity add-ons for booking #BK-{$bookingId} were updated. The total is RM " . number_format($total, 2) . '.',
+                'admin/manifests.php'
+            );
+
             $this->db->commit();
             return [
                 'success' => true,

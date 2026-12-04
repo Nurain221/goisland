@@ -4,16 +4,13 @@ require_once '../includes/auth_check.php';
 check_role(['Admin']);
 
 require_once '../classes/Database.php';
+require_once '../classes/Notification.php';
 
 $database = new Database();
 $db = $database->connect();
 
 $msg = '';
 $msgType = 'info';
-$settingKey = 'auto_booking_approval_enabled';
-$settingStmt = $db->prepare('SELECT setting_value FROM app_settings WHERE setting_key = :setting_key');
-$settingStmt->execute([':setting_key' => $settingKey]);
-$autoApprovalEnabled = $settingStmt->fetchColumn() === '1';
 
 if (empty($_SESSION['admin_approval_csrf_token'])) {
     $_SESSION['admin_approval_csrf_token'] = bin2hex(random_bytes(32));
@@ -30,18 +27,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif (!is_string($action)) {
         $msg = 'Invalid booking action.';
         $msgType = 'danger';
-    } elseif ($action === 'toggle_auto_approval') {
-        $newValue = $autoApprovalEnabled ? '0' : '1';
-        $updateSetting = $db->prepare('UPDATE app_settings SET setting_value = :setting_value WHERE setting_key = :setting_key');
-        $updateSetting->execute([
-            ':setting_value' => $newValue,
-            ':setting_key' => $settingKey,
-        ]);
-        $autoApprovalEnabled = $newValue === '1';
-        $msg = $autoApprovalEnabled
-            ? 'Automatic approval enabled for new Tourist and Agent bookings. Existing pending bookings still require manual review.'
-            : 'Automatic approval disabled. Review and approve or reject new bookings individually.';
-        $msgType = 'success';
     } else {
         $bookingIdRaw = $_POST['booking_id'] ?? null;
         $bookingId = is_scalar($bookingIdRaw) ? filter_var($bookingIdRaw, FILTER_VALIDATE_INT) : false;
@@ -58,26 +43,46 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $msg = 'The rejection reason must be 2000 characters or fewer.';
             $msgType = 'danger';
         } else {
-            $stmt = $db->prepare("
-                UPDATE bookings
-                SET b_admin_approval = :admin_status,
-                    b_rejection_reason = :rejection_reason
-                WHERE booking_id = :booking_id
-                  AND b_admin_approval = 'Pending'
-            ");
-            $stmt->execute([
-                ':admin_status' => $action,
-                ':rejection_reason' => $action === 'Rejected' ? $rejectionReason : null,
-                ':booking_id' => $bookingId,
-            ]);
+            $db->beginTransaction();
+            try {
+                $stmt = $db->prepare("
+                    UPDATE bookings
+                    SET b_admin_approval = :admin_status,
+                        b_rejection_reason = :rejection_reason
+                    WHERE booking_id = :booking_id
+                      AND b_admin_approval = 'Pending'
+                ");
+                $stmt->execute([
+                    ':admin_status' => $action,
+                    ':rejection_reason' => $action === 'Rejected' ? $rejectionReason : null,
+                    ':booking_id' => $bookingId,
+                ]);
 
-            if ($stmt->rowCount() > 0) {
-                $msg = $action === 'Rejected'
-                    ? "Booking #BK-{$bookingId} rejected. The reason has been saved and will be shown to the tourist or agent."
-                    : "Booking #BK-{$bookingId} approved.";
-            } else {
-                $msg = "Booking #BK-{$bookingId} was not updated. It may no longer be pending approval.";
-                $msgType = 'warning';
+                if ($stmt->rowCount() > 0) {
+                    $notifications = new Notification($db);
+                    $notifications->notifyBookingParties(
+                        (int)$bookingId,
+                        $action === 'Rejected' ? 'Booking rejected' : 'Booking approved',
+                        $action === 'Rejected'
+                            ? "Booking #BK-{$bookingId} was rejected. See your booking history for the reason."
+                            : "Booking #BK-{$bookingId} was approved by an admin.",
+                        'admin/approve_bookings.php',
+                        [(int)$_SESSION['user_id']]
+                    );
+                    $db->commit();
+                    $msg = $action === 'Rejected'
+                        ? "Booking #BK-{$bookingId} rejected. The reason has been saved and will be shown to the tourist or agent."
+                        : "Booking #BK-{$bookingId} approved.";
+                } else {
+                    $db->commit();
+                    $msg = "Booking #BK-{$bookingId} was not updated. It may no longer be pending approval.";
+                    $msgType = 'warning';
+                }
+            } catch (Exception $error) {
+                if ($db->inTransaction()) {
+                    $db->rollBack();
+                }
+                throw $error;
             }
         }
     }
@@ -109,23 +114,10 @@ require_once '../includes/navbar.php';
         </div>
     <?php endif; ?>
 
-    <div class="card border-0 shadow-sm mb-3">
-        <div class="card-body d-flex flex-wrap justify-content-between align-items-center gap-3">
-            <div>
-                <h5 class="mb-1">Automatic approval for new bookings</h5>
-                <p class="mb-1 text-muted">When enabled, new bookings from Tourists and Agents are approved automatically. Existing pending bookings remain for manual review.</p>
-                <span class="badge bg-<?= $autoApprovalEnabled ? 'success' : 'secondary' ?>">
-                    Auto-approval <?= $autoApprovalEnabled ? 'Enabled' : 'Disabled' ?>
-                </span>
-            </div>
-            <form action="approve_bookings.php" method="POST">
-                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken, ENT_QUOTES, 'UTF-8') ?>">
-                <button type="submit" name="action" value="toggle_auto_approval" class="btn btn-outline-primary">
-                    <?= $autoApprovalEnabled ? 'Disable' : 'Enable' ?> Automatic Approval
-                </button>
-            </form>
-        </div>
+    <div class="alert alert-info" role="status">
+        All new bookings require manual admin review. After approving bookings, review their trip grouping suggestions before making a combined trip available to boatmen.
     </div>
+    <p><a class="btn btn-outline-primary btn-sm mb-3" href="trip_groups.php">Review Trip Grouping Suggestions</a></p>
 
     <div class="card border-0 shadow-sm">
         <div class="card-body p-0">

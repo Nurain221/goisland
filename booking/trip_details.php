@@ -7,8 +7,30 @@ require_once '../classes/WaterSportActivity.php';
 
 $database = new Database();
 $db = $database->connect();
+$db->exec("SET time_zone = '+08:00'");
 $bookingObj = new Booking($db);
 $activeBookings = $bookingObj->getActiveConfirmedBookings($_SESSION['user_id']);
+$bookingHistory = $bookingObj->getBookingsByUser($_SESSION['user_id']);
+$billingByBookingId = [];
+foreach ($bookingHistory as $historyBooking) {
+    $billingByBookingId[(int)$historyBooking['booking_id']] = $historyBooking;
+}
+foreach ($activeBookings as &$activeBookingRow) {
+    $historyBooking = $billingByBookingId[(int)$activeBookingRow['booking_id']] ?? null;
+    if ($historyBooking) {
+        foreach ([
+            'current_total_due',
+            'trip_group_passenger_fare_total',
+            'trip_group_passenger_count',
+            'trip_group_top_up_share',
+            'trip_group_is_assigned',
+            'trip_group_bill_is_final',
+        ] as $billingField) {
+            $activeBookingRow[$billingField] = $historyBooking[$billingField];
+        }
+    }
+}
+unset($activeBookingRow);
 $error = '';
 $success = '';
 
@@ -38,7 +60,13 @@ if (!$requestedBookingId) {
 }
 
 if ($requestedBookingId) {
-    $activeBooking = $bookingObj->getActiveConfirmedBooking($_SESSION['user_id'], $requestedBookingId);
+    $activeBooking = null;
+    foreach ($activeBookings as $booking) {
+        if ((int)$booking['booking_id'] === (int)$requestedBookingId) {
+            $activeBooking = $booking;
+            break;
+        }
+    }
 } else {
     $activeBooking = $activeBookings[0];
 }
@@ -70,15 +98,34 @@ $activities = $activityObj->getAvailableForBooking(
     (int)$activeBooking['booking_id']
 );
 $selections = $activityObj->getBookingSelections((int)$activeBooking['booking_id']);
+$bookingTotalsStmt = $db->prepare("
+    SELECT b_booking_total, b_totaloutstandingbalance
+    FROM bookings
+    WHERE booking_id = :booking_id
+");
+$bookingTotalsStmt->execute([':booking_id' => $activeBooking['booking_id']]);
+$bookingTotals = $bookingTotalsStmt->fetch();
 $addonTotalStmt = $db->prepare("SELECT COALESCE(SUM(AO_subtotal), 0) FROM ActivityAddOn WHERE booking_id = :booking_id");
 $addonTotalStmt->execute([':booking_id' => $activeBooking['booking_id']]);
 $addonTotal = (float)$addonTotalStmt->fetchColumn();
-$bookingTotal = (float)$activeBooking['b_booking_total'];
-$grandTotal = (float)$activeBooking['b_totaloutstandingbalance'];
+$bookingTotal = (float)$bookingTotals['b_booking_total'];
 $passengerFareStmt = $db->prepare("SELECT COALESCE(SUM(p_fare), 0) FROM passenger_manifest WHERE booking_id = :booking_id");
 $passengerFareStmt->execute([':booking_id' => $activeBooking['booking_id']]);
 $passengerFareSubtotal = (float)$passengerFareStmt->fetchColumn();
-$operationalTopUp = max(0, $bookingTotal - $passengerFareSubtotal);
+$recordedTopUp = max(0, $bookingTotal - $passengerFareSubtotal);
+$tripGroupFareTotal = $activeBooking['trip_group_passenger_fare_total'] ?? null;
+$tripGroupTopUpShare = $activeBooking['trip_group_top_up_share'] ?? null;
+$hasAssignedTripGroup = !empty($activeBooking['trip_group_is_assigned']);
+$tripGroupBillIsFinal = !empty($activeBooking['trip_group_bill_is_final']);
+$fareBasis = $passengerFareSubtotal;
+$potentialTopUp = max(0, Booking::MINIMUM_TRIP_FARE - $fareBasis);
+$bookingBill = $hasAssignedTripGroup
+    ? max($bookingTotal, $passengerFareSubtotal + (float)$tripGroupTopUpShare)
+    : $bookingTotal;
+$grandTotal = max((float)$bookingTotals['b_totaloutstandingbalance'], $bookingBill + $addonTotal);
+$tripTimezone = new DateTimeZone('Asia/Kuala_Lumpur');
+$todayMalaysia = (new DateTimeImmutable('now', $tripTimezone))->format('Y-m-d');
+$activityAddOnsLocked = $activeBooking['b_date'] <= $todayMalaysia;
 
 $itinerary = [
     ['08:00 AM', 'Departure & safety briefing', 'Meet at the jetty and receive safety instructions.'],
@@ -114,13 +161,30 @@ $itinerary = [
             </div>
             <div class="d-flex flex-wrap gap-2">
                 <span class="badge bg-secondary">Passenger fares: RM <?= number_format($passengerFareSubtotal, 2) ?></span>
-                <?php if ($operationalTopUp > 0): ?>
-                    <span class="badge bg-warning text-dark">Minimum operating top-up: RM <?= number_format($operationalTopUp, 2) ?></span>
+                <?php if ($hasAssignedTripGroup): ?>
+                    <span class="badge bg-secondary">Combined group fares: RM <?= number_format($tripGroupFareTotal, 2) ?></span>
+                <?php endif; ?>
+                <?php if ($hasAssignedTripGroup): ?>
+                    <span class="badge bg-warning text-dark">
+                        <?= $tripGroupBillIsFinal ? 'Final' : 'Estimated' ?> group top-up share:
+                        RM <?= number_format((float)$tripGroupTopUpShare, 2) ?>
+                    </span>
+                <?php elseif ($recordedTopUp > 0): ?>
+                    <span class="badge bg-warning text-dark">Operating top-up already included in existing booking: RM <?= number_format($recordedTopUp, 2) ?></span>
+                <?php elseif ($potentialTopUp > 0): ?>
+                    <span class="badge bg-warning text-dark">Possible operating top-up (not charged): RM <?= number_format($potentialTopUp, 2) ?></span>
                 <?php endif; ?>
                 <span class="badge bg-info text-dark">Activities: RM <?= number_format($addonTotal, 2) ?></span>
                 <span class="badge bg-primary">Total booking amount: RM <?= number_format($grandTotal, 2) ?></span>
             </div>
         </div>
+        <?php if ($hasAssignedTripGroup && !$tripGroupBillIsFinal && (float)$tripGroupTopUpShare > 0): ?>
+            <p class="small text-muted mt-2">This estimated share is based on passenger count in the accepted trip group. The final amount is applied at 12:00 AM on the trip date.</p>
+        <?php elseif (!$hasAssignedTripGroup && $recordedTopUp <= 0 && $potentialTopUp > 0): ?>
+            <p class="small text-muted mt-2">
+                An extra amount may only be needed if this booking cannot be combined with other passengers. It is not included in your amount due.
+            </p>
+        <?php endif; ?>
     </form>
 
     <div class="row g-4">
@@ -145,7 +209,11 @@ $itinerary = [
             <div class="card border-0 shadow-sm h-100">
                 <div class="card-header bg-dark text-white fw-bold">Available Water Sports Activities</div>
                 <div class="card-body">
-                    <?php if (!$activities): ?>
+                    <?php if ($activityAddOnsLocked): ?>
+                        <div class="alert alert-info mb-0">
+                            Activity add-ons are locked from 12:00 AM on the trip date. Any activities selected earlier remain included in the final trip total.
+                        </div>
+                    <?php elseif (!$activities): ?>
                         <p class="text-muted mb-0">No activity add-ons are available for this trip date.</p>
                     <?php else: ?>
                         <form method="POST" id="activityAddOnForm">

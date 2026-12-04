@@ -1,4 +1,5 @@
 <?php
+require_once __DIR__ . '/Notification.php';
 
 class FinancialLedger {
     private $db;
@@ -100,7 +101,7 @@ class FinancialLedger {
         $this->db->beginTransaction();
         try {
             $transactionStmt = $this->db->prepare("
-                SELECT t.booking_id, t.voided_at
+                SELECT t.booking_id, t.voided_at, t.transaction_type, t.amount
                 FROM financial_transactions t
                 WHERE t.transaction_id = :transaction_id
                 FOR UPDATE
@@ -151,6 +152,18 @@ class FinancialLedger {
             ]);
             if ($voidStmt->rowCount() !== 1) {
                 throw new RuntimeException('This transaction has already been voided.');
+            }
+
+            if ($transaction['transaction_type'] === 'Income') {
+                $notifications = new Notification($this->db);
+                $notifications->notifyBookingParties(
+                    (int)$transaction['booking_id'],
+                    'Payment record voided',
+                    'An income record of RM ' . number_format((float)$transaction['amount'], 2)
+                        . ' for booking #BK-' . (int)$transaction['booking_id'] . ' was voided.',
+                    'admin/ledger.php',
+                    [(int)$adminId]
+                );
             }
 
             $this->db->commit();
@@ -225,6 +238,18 @@ class FinancialLedger {
                 ':created_by' => $data['created_by'],
             ]);
 
+            if ($data['transaction_type'] === 'Income') {
+                $notifications = new Notification($this->db);
+                $notifications->notifyBookingParties(
+                    (int)$data['booking_id'],
+                    'Payment recorded',
+                    'A payment of RM ' . number_format((float)$data['amount'], 2)
+                        . ' was recorded for booking #BK-' . (int)$data['booking_id'] . '.',
+                    'admin/ledger.php',
+                    [(int)$data['created_by']]
+                );
+            }
+
             $this->db->commit();
             return (int)$this->db->lastInsertId();
         } catch (Exception $e) {
@@ -239,7 +264,7 @@ class FinancialLedger {
         $this->db->beginTransaction();
         try {
             $bookingStmt = $this->db->prepare("
-                SELECT b.b_status, b.b_totaloutstandingbalance
+                SELECT b.booking_id, b.b_status, b.b_totaloutstandingbalance
                 FROM bookings b
                 WHERE b.booking_id = :booking_id
                   AND b.b_admin_approval = 'Approved'
@@ -290,6 +315,15 @@ class FinancialLedger {
                 ':settled_by' => $adminId,
                 ':settlement_note' => trim($note) ?: null,
             ]);
+
+            $notifications = new Notification($this->db);
+            $notifications->notifyBookingParties(
+                (int)$bookingId,
+                'Trip paid and settled',
+                "Booking #BK-{$bookingId} was marked paid and settled.",
+                'admin/ledger.php',
+                [(int)$adminId]
+            );
 
             $this->db->commit();
             return true;

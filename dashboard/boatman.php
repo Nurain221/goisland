@@ -5,17 +5,17 @@ check_role(['Boatman']);
 
 require_once '../classes/Database.php';
 require_once '../classes/Boat.php';
+require_once '../classes/TripGroup.php';
 
 $database = new Database();
 $db = $database->connect();
 $db->exec("SET time_zone = '+08:00'");
 $boatObj = new Boat($db);
+$tripGroupObj = new TripGroup($db);
 $tripTimezone = new DateTimeZone('Asia/Kuala_Lumpur');
 $now = new DateTimeImmutable('now', $tripTimezone);
 $todayDate = $now->format('Y-m-d');
-$acceptanceStartDate = $now->format('H:i:s') >= '09:00:00'
-    ? $now->modify('+1 day')->format('Y-m-d')
-    : $todayDate;
+$acceptanceStartDate = $now->modify('+1 day')->format('Y-m-d');
 
 $msg = '';
 $boat = $boatObj->getBoatByUserId($_SESSION['user_id']);
@@ -27,6 +27,12 @@ if (!$boat) {
 
 // Extract boat_id safely
 $boatId = $boat['boat_id'] ?? null;
+$boatCapacity = (int)($boat['bi_capacity'] ?? 0);
+
+if (empty($_SESSION['boatman_group_csrf_token'])) {
+    $_SESSION['boatman_group_csrf_token'] = bin2hex(random_bytes(32));
+}
+$groupCsrfToken = $_SESSION['boatman_group_csrf_token'];
 
 // Handle Operational Status Update (Available vs Maintenance)
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_status'])) {
@@ -38,59 +44,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['update_status'])) {
     }
 }
 
-// Handle Accept Trip Action
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accept_booking_id'])) {
-    $bookingId = (int)$_POST['accept_booking_id'];
+// Handle acceptance of an admin-confirmed trip group.
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['accept_trip_group_id'])) {
+    $submittedToken = $_POST['csrf_token'] ?? '';
+    $groupIdRaw = $_POST['accept_trip_group_id'];
+    $groupId = is_scalar($groupIdRaw) ? filter_var($groupIdRaw, FILTER_VALIDATE_INT) : false;
 
-    if (!$boatId) {
-        $msg = "Error: No valid boat associated with your profile.";
+    if (!is_string($submittedToken) || !hash_equals($groupCsrfToken, $submittedToken)) {
+        $msg = 'Your session expired. Refresh the page and try again.';
+    } elseif (!$boatId || !$groupId || $groupId < 1) {
+        $msg = 'Invalid trip group or vessel.';
+    } elseif (($boat['bi_status'] ?? 'Pending') !== 'Available') {
+        $msg = 'Your vessel must be available to accept a trip group.';
     } else {
-        $stmtTrip = $db->prepare("
-            SELECT b_date
-            FROM bookings
-            WHERE booking_id = :booking_id
-              AND b_admin_approval = 'Approved'
-              AND (boat_id IS NULL OR boat_id = 0)
-              AND (b_status IS NULL OR b_status = '' OR b_status = 'Pending')
-        ");
-        $stmtTrip->execute([':booking_id' => $bookingId]);
-        $targetTrip = $stmtTrip->fetch();
-
-        if ($targetTrip) {
-            $tripDate = $targetTrip['b_date'];
-            $tripStart = DateTimeImmutable::createFromFormat('!Y-m-d', $tripDate, $tripTimezone);
-            $acceptanceDeadline = $tripStart ? $tripStart->setTime(9, 0) : false;
-
-            if ($acceptanceDeadline === false || $now >= $acceptanceDeadline) {
-                $msg = "This trip can only be accepted before 9:00 AM Malaysia time on the trip date.";
-            } else {
-                // Prevent selection if boat is already occupied on this date.
-                $stmtCheck = $db->prepare("SELECT COUNT(*) FROM bookings WHERE boat_id = :boat_id AND b_date = :trip_date AND b_status = 'Confirmed'");
-                $stmtCheck->execute([':boat_id' => $boatId, ':trip_date' => $tripDate]);
-
-                if ($stmtCheck->fetchColumn() > 0) {
-                    $msg = "⚠️ Your boat is already occupied on $tripDate! You cannot take another trip on this date.";
-                } else {
-                    $stmtAssign = $db->prepare("
-                        UPDATE bookings
-                        SET boat_id = :boat_id, b_status = 'Confirmed'
-                        WHERE booking_id = :booking_id
-                          AND b_admin_approval = 'Approved'
-                          AND (boat_id IS NULL OR boat_id = 0)
-                          AND (b_status IS NULL OR b_status = '' OR b_status = 'Pending')
-                          AND TIMESTAMP(DATE(b_date), '09:00:00') > CURRENT_TIMESTAMP
-                    ");
-                    $stmtAssign->execute([':boat_id' => $boatId, ':booking_id' => $bookingId]);
-                    if ($stmtAssign->rowCount() > 0) {
-                        $msg = "✅ Trip #BK-" . str_pad($bookingId, 4, '0', STR_PAD_LEFT) . " confirmed for $tripDate! Your boat status is now Occupied for this date.";
-                    } else {
-                        $msg = "This trip is no longer available to accept.";
-                    }
-                }
-            }
-        } else {
-            $msg = "This trip is no longer available to accept.";
-        }
+        $result = $tripGroupObj->acceptGroup($groupId, $boatId);
+        $msg = $result['message'];
     }
 }
 
@@ -104,33 +72,16 @@ if ($boatId) {
     $isOccupiedToday = ($stmtToday->fetchColumn() > 0);
 }
 
-// Fetch open trips (EXCLUDING dates where this boat is already occupied/confirmed)
+// Only admin-confirmed groups with a compatible passenger count are available.
 $openTrips = [];
 if ($status === 'Available' && $boatId) {
-    $query = "SELECT * FROM bookings 
-              WHERE b_admin_approval = 'Approved' 
-              AND b_date >= :acceptance_start_date
-              AND (boat_id IS NULL OR boat_id = 0) 
-              AND (b_status IS NULL OR b_status = '' OR b_status = 'Pending') 
-              AND b_date NOT IN (
-                  SELECT b_date FROM bookings WHERE boat_id = :boat_id AND b_status = 'Confirmed'
-              )
-              ORDER BY b_date ASC";
-    
-    $stmt = $db->prepare($query);
-    $stmt->execute([
-        ':boat_id' => $boatId,
-        ':acceptance_start_date' => $acceptanceStartDate,
-    ]);
-    $openTrips = $stmt->fetchAll();
+    $openTrips = $tripGroupObj->getOpenGroupsForBoatman($boatId, $boatCapacity, $acceptanceStartDate);
 }
 
 // Fetch my confirmed schedule
 $myConfirmedTrips = [];
 if ($boatId) {
-    $stmtMy = $db->prepare("SELECT * FROM bookings WHERE boat_id = :boat_id AND b_status = 'Confirmed' ORDER BY b_date ASC");
-    $stmtMy->execute([':boat_id' => $boatId]);
-    $myConfirmedTrips = $stmtMy->fetchAll();
+    $myConfirmedTrips = $tripGroupObj->getBoatmanSchedule($boatId);
 }
 
 $pageTitle = "Boatman Dashboard";
@@ -203,30 +154,40 @@ require_once '../includes/navbar.php';
                     <table class="table table-hover align-middle mb-0">
                         <thead class="table-light">
                             <tr>
-                                <th>Booking ID</th>
+                                <th>Trip / Group</th>
                                 <th>Trip Date</th>
+                                <th>Bookings</th>
                                 <th>Passengers</th>
-                                <th>Outstanding Balance</th>
                                 <th>Booking Status</th>
-                                <th>Boat Status</th>
                                 <th class="text-end">Manifest</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if (empty($myConfirmedTrips)): ?>
                                 <tr>
-                                    <td colspan="7" class="text-center py-3 text-muted">No accepted trips yet. Select from available trips below.</td>
+                                    <td colspan="6" class="text-center py-3 text-muted">No accepted trips yet. Select from available groups below.</td>
                                 </tr>
                             <?php else: ?>
                                 <?php foreach ($myConfirmedTrips as $mt): ?>
                                     <tr>
-                                        <td>#BK-<?= str_pad($mt['booking_id'], 4, '0', STR_PAD_LEFT) ?></td>
-                                        <td><strong><?= htmlspecialchars($mt['b_date']) ?></strong></td>
-                                        <td><?= htmlspecialchars($mt['b_passengercount']) ?> pax</td>
-                                        <td>RM <?= number_format($mt['b_totaloutstandingbalance'], 2) ?></td>
+                                        <td>
+                                            <?php if ($mt['trip_type'] === 'group'): ?>
+                                                #TG-<?= str_pad((int)$mt['trip_id'], 4, '0', STR_PAD_LEFT) ?>
+                                            <?php else: ?>
+                                                #BK-<?= str_pad((int)$mt['trip_id'], 4, '0', STR_PAD_LEFT) ?>
+                                            <?php endif; ?>
+                                        </td>
+                                        <td><strong><?= htmlspecialchars($mt['trip_date']) ?></strong></td>
+                                        <td><?= (int)$mt['booking_count'] ?></td>
+                                        <td><?= (int)$mt['passenger_count'] ?> pax</td>
                                         <td><span class="badge bg-success">Confirmed</span></td>
-                                        <td><span class="badge bg-info text-dark">⚓ Occupied</span></td>
-                                        <td class="text-end"><a target="_blank" class="btn btn-sm btn-outline-primary" href="../reports/passenger_manifest.php?booking_id=<?= (int)$mt['booking_id'] ?>">Print / Save PDF</a></td>
+                                        <td class="text-end">
+                                            <?php if ($mt['trip_type'] === 'group'): ?>
+                                                <a target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary" href="../reports/passenger_manifest.php?trip_group_id=<?= (int)$mt['trip_id'] ?>">Print combined manifest</a>
+                                            <?php else: ?>
+                                                <a target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-primary" href="../reports/passenger_manifest.php?booking_id=<?= (int)$mt['trip_id'] ?>">Print manifest</a>
+                                            <?php endif; ?>
+                                        </td>
                                     </tr>
                                 <?php endforeach; ?>
                             <?php endif; ?>
@@ -249,28 +210,29 @@ require_once '../includes/navbar.php';
                     <table class="table table-hover align-middle mb-0">
                         <thead class="table-light">
                             <tr>
-                                <th>Booking ID</th>
+                                <th>Trip Group</th>
                                 <th>Trip Date</th>
+                                <th>Bookings</th>
                                 <th>Passengers</th>
-                                <th>Balance Due</th>
                                 <th class="text-end">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if (empty($openTrips)): ?>
                                 <tr>
-                                    <td colspan="5" class="text-center py-4 text-muted">No open trips available (or all dates match your existing confirmed schedule).</td>
+                                    <td colspan="5" class="text-center py-4 text-muted">No admin-confirmed groups fit your vessel or available dates.</td>
                                 </tr>
                             <?php else: ?>
                                 <?php foreach ($openTrips as $trip): ?>
                                     <tr>
-                                        <td>#BK-<?= str_pad($trip['booking_id'], 4, '0', STR_PAD_LEFT) ?></td>
+                                        <td>#TG-<?= str_pad((int)$trip['trip_group_id'], 4, '0', STR_PAD_LEFT) ?></td>
                                         <td><strong><?= htmlspecialchars($trip['b_date']) ?></strong></td>
-                                        <td><?= htmlspecialchars($trip['b_passengercount']) ?> pax</td>
-                                        <td>RM <?= number_format($trip['b_totaloutstandingbalance'], 2) ?></td>
+                                        <td><?= (int)$trip['booking_count'] ?></td>
+                                        <td><?= (int)$trip['passenger_count'] ?> pax</td>
                                         <td class="text-end">
                                             <form action="boatman.php" method="POST" class="d-inline">
-                                                <input type="hidden" name="accept_booking_id" value="<?= $trip['booking_id'] ?>">
+                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($groupCsrfToken, ENT_QUOTES, 'UTF-8') ?>">
+                                                <input type="hidden" name="accept_trip_group_id" value="<?= (int)$trip['trip_group_id'] ?>">
                                                 <button type="submit" class="btn btn-sm btn-success fw-bold">Accept Trip</button>
                                             </form>
                                         </td>

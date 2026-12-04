@@ -12,16 +12,39 @@ const MANIFEST_TIME_DEF  = '9:00 AM';                           // used if booki
 const MANIFEST_LOGO_PATH = '../assets/img/mds_logo.png';        // put the MDS logo image here
 const MIN_ROWS           = 12;                                  // the real form always prints 12 rows
 
-$bookingId = filter_input(INPUT_GET, 'booking_id', FILTER_VALIDATE_INT);
-if (!$bookingId) {
+$hasBookingId = array_key_exists('booking_id', $_GET);
+$hasTripGroupId = array_key_exists('trip_group_id', $_GET);
+$bookingId = $hasBookingId ? filter_input(INPUT_GET, 'booking_id', FILTER_VALIDATE_INT) : null;
+$tripGroupId = $hasTripGroupId ? filter_input(INPUT_GET, 'trip_group_id', FILTER_VALIDATE_INT) : null;
+if ($hasBookingId === $hasTripGroupId
+    || ($hasBookingId && (!$bookingId || $bookingId < 1))
+    || ($hasTripGroupId && (!$tripGroupId || $tripGroupId < 1))) {
     http_response_code(400);
-    exit('Booking ID is required.');
+    exit('Provide one valid booking ID or trip group ID.');
 }
 
 $database = new Database();
 $db = $database->connect();
 
-$sql = "SELECT b.*, bi.bi_name, bi.bi_registrationno, bi.bi_seamanno,
+if ($hasTripGroupId) {
+    $stmt = $db->prepare("
+        SELECT tg.trip_group_id, tg.b_date, tg.boat_id,
+               bi.bi_name, bi.bi_registrationno, bi.bi_seamanno,
+               owner.u_name AS boatman_name, owner.u_phonenum AS boatman_phone,
+               owner.u_icnum AS boatman_ic
+        FROM trip_groups tg
+        LEFT JOIN boat_info bi ON bi.boat_id = tg.boat_id
+        LEFT JOIN users owner ON owner.user_id = bi.user_id
+        WHERE tg.trip_group_id = :trip_group_id
+          AND tg.status = 'Assigned'
+          AND tg.boat_id IS NOT NULL
+    ");
+    $stmt->execute([':trip_group_id' => $tripGroupId]);
+    $booking = $stmt->fetch();
+    $manifestTitle = 'Trip Group #' . str_pad((int)$tripGroupId, 4, '0', STR_PAD_LEFT);
+} else {
+    $stmt = $db->prepare("
+        SELECT b.*, bi.bi_name, bi.bi_registrationno, bi.bi_seamanno,
                owner.u_name AS boatman_name, owner.u_phonenum AS boatman_phone,
                owner.u_icnum AS boatman_ic,
                customer.u_name AS customer_name
@@ -31,15 +54,18 @@ $sql = "SELECT b.*, bi.bi_name, bi.bi_registrationno, bi.bi_seamanno,
         LEFT JOIN users customer ON customer.user_id = b.user_id
         WHERE b.booking_id = :booking_id
           AND b.b_admin_approval = 'Approved'
-          AND b.b_status = 'Confirmed'
-          AND b.boat_id IS NOT NULL";
-$stmt = $db->prepare($sql);
-$stmt->execute([':booking_id' => $bookingId]);
-$booking = $stmt->fetch();
+          AND b.b_status IN ('Confirmed', 'Completed')
+          AND b.boat_id IS NOT NULL
+          AND b.trip_group_id IS NULL
+    ");
+    $stmt->execute([':booking_id' => $bookingId]);
+    $booking = $stmt->fetch();
+    $manifestTitle = 'Booking #' . str_pad((int)$bookingId, 4, '0', STR_PAD_LEFT);
+}
 
 if (!$booking) {
     http_response_code(404);
-    exit('Approved and confirmed trip not found.');
+    exit('Assigned trip or group not found.');
 }
 
 if ($_SESSION['role_name'] === 'Boatman') {
@@ -54,10 +80,25 @@ if ($_SESSION['role_name'] === 'Boatman') {
     }
 }
 
-$passengersStmt = $db->prepare("SELECT * FROM passenger_manifest
-                                WHERE booking_id = :booking_id
-                                ORDER BY passenger_id ASC");
-$passengersStmt->execute([':booking_id' => $bookingId]);
+if ($hasTripGroupId) {
+    $passengersStmt = $db->prepare("
+        SELECT pm.*
+        FROM passenger_manifest pm
+        JOIN bookings b ON b.booking_id = pm.booking_id
+        WHERE b.trip_group_id = :trip_group_id
+          AND b.b_admin_approval = 'Approved'
+          AND b.b_status IN ('Confirmed', 'Completed')
+        ORDER BY b.booking_id, pm.passenger_id
+    ");
+    $passengersStmt->execute([':trip_group_id' => $tripGroupId]);
+} else {
+    $passengersStmt = $db->prepare("
+        SELECT * FROM passenger_manifest
+        WHERE booking_id = :booking_id
+        ORDER BY passenger_id ASC
+    ");
+    $passengersStmt->execute([':booking_id' => $bookingId]);
+}
 $passengers = $passengersStmt->fetchAll();
 
 /* ---------- helpers ---------- */
@@ -79,7 +120,7 @@ $logoOk    = file_exists(__DIR__ . '/' . MANIFEST_LOGO_PATH);
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Passenger Manifest #<?= str_pad((int)$bookingId, 4, '0', STR_PAD_LEFT) ?></title>
+    <title>Passenger Manifest <?= htmlspecialchars($manifestTitle) ?></title>
     <style>
         @page { size: A4 landscape; margin: 6mm; }
         * { box-sizing: border-box; }
