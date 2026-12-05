@@ -59,6 +59,7 @@ $navigation = [
 $menuGroups = $navigation[$role] ?? [];
 $menuGroups['Account'] = [
     ['label' => 'My Profile', 'href' => 'profile.php', 'page' => 'profile.php'],
+    ['label' => 'Language', 'href' => 'language.php', 'page' => 'language.php'],
     ['label' => 'Sign Out', 'href' => 'auth/logout.php', 'page' => 'logout.php'],
 ];
 ?>

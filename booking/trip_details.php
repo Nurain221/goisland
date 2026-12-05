@@ -33,6 +33,7 @@ foreach ($activeBookings as &$activeBookingRow) {
 unset($activeBookingRow);
 $error = '';
 $success = '';
+$successTotal = '';
 
 $pageTitle = 'Trip Itinerary & Activities';
 require_once '../includes/header.php';
@@ -84,7 +85,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     $result = $activityObj->saveAddOns((int)$activeBooking['booking_id'], $activeBooking['b_date'], $quantities);
     if ($result['success']) {
-        $success = 'Activities saved. Total booking amount is RM ' . number_format($result['total'], 2) . '.';
+        $success = 'Activities saved. Total booking amount is RM {total}.';
+        $successTotal = number_format($result['total'], 2);
         $bookingTotal = $result['booking_total'];
         $addonTotal = $result['addon_total'];
         $grandTotal = $result['total'];
@@ -144,7 +146,7 @@ $itinerary = [
         </div>
     </div>
 
-    <?php if ($success): ?><div class="alert alert-success"><?= htmlspecialchars($success) ?></div><?php endif; ?>
+    <?php if ($success): ?><div class="alert alert-success"><?= str_replace('{total}', htmlspecialchars($successTotal, ENT_QUOTES, 'UTF-8'), goisland_translate_value($success)) ?></div><?php endif; ?>
     <?php if ($error): ?><div class="alert alert-danger"><?= htmlspecialchars($error) ?></div><?php endif; ?>
 
     <form method="GET" class="card border-0 shadow-sm mb-4">
@@ -153,29 +155,44 @@ $itinerary = [
                 <label class="form-label fw-semibold" for="booking_id">Trip date / booking</label>
                 <select class="form-select" id="booking_id" name="booking_id" onchange="this.form.submit()">
                     <?php foreach ($activeBookings as $booking): ?>
+                        <?php
+                        $bookingDate = new DateTimeImmutable($booking['b_date']);
+                        $bookingDateLabel = $bookingDate->format('d M Y');
+                        $language = goisland_current_language();
+                        if ($language === 'Malay') {
+                            $malayMonths = [
+                                1 => 'Januari', 2 => 'Februari', 3 => 'Mac', 4 => 'April',
+                                5 => 'Mei', 6 => 'Jun', 7 => 'Julai', 8 => 'Ogos',
+                                9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Disember',
+                            ];
+                            $bookingDateLabel = $bookingDate->format('d') . ' ' . $malayMonths[(int)$bookingDate->format('n')] . ' ' . $bookingDate->format('Y');
+                        } elseif ($language === 'Chinese Simplified') {
+                            $bookingDateLabel = $bookingDate->format('Y') . '年' . (int)$bookingDate->format('n') . '月' . $bookingDate->format('d') . '日';
+                        }
+                        ?>
                         <option value="<?= (int)$booking['booking_id'] ?>" <?= (int)$booking['booking_id'] === (int)$activeBooking['booking_id'] ? 'selected' : '' ?>>
-                            <?= date('d M Y', strtotime($booking['b_date'])) ?> - #<?= str_pad((int)$booking['booking_id'], 4, '0', STR_PAD_LEFT) ?>
+                            <?= htmlspecialchars($bookingDateLabel, ENT_QUOTES, 'UTF-8') ?> - #<?= str_pad((int)$booking['booking_id'], 4, '0', STR_PAD_LEFT) ?>
                         </option>
                     <?php endforeach; ?>
                 </select>
             </div>
             <div class="d-flex flex-wrap gap-2">
-                <span class="badge bg-secondary">Passenger fares: RM <?= number_format($passengerFareSubtotal, 2) ?></span>
+                <span class="badge bg-secondary"><span>Passenger fares:</span> RM <?= number_format($passengerFareSubtotal, 2) ?></span>
                 <?php if ($hasAssignedTripGroup): ?>
-                    <span class="badge bg-secondary">Combined group fares: RM <?= number_format($tripGroupFareTotal, 2) ?></span>
+                    <span class="badge bg-secondary"><span>Combined group fares:</span> RM <?= number_format($tripGroupFareTotal, 2) ?></span>
                 <?php endif; ?>
                 <?php if ($hasAssignedTripGroup): ?>
                     <span class="badge bg-warning text-dark">
-                        <?= $tripGroupBillIsFinal ? 'Final' : 'Estimated' ?> group top-up share:
+                        <span><?= $tripGroupBillIsFinal ? 'Final group top-up share:' : 'Estimated group top-up share:' ?></span>
                         RM <?= number_format((float)$tripGroupTopUpShare, 2) ?>
                     </span>
                 <?php elseif ($recordedTopUp > 0): ?>
-                    <span class="badge bg-warning text-dark">Operating top-up already included in existing booking: RM <?= number_format($recordedTopUp, 2) ?></span>
+                    <span class="badge bg-warning text-dark"><span>Operating top-up already included in existing booking:</span> RM <?= number_format($recordedTopUp, 2) ?></span>
                 <?php elseif ($potentialTopUp > 0): ?>
-                    <span class="badge bg-warning text-dark">Possible operating top-up (not charged): RM <?= number_format($potentialTopUp, 2) ?></span>
+                    <span class="badge bg-warning text-dark"><span>Possible operating top-up (not charged):</span> RM <?= number_format($potentialTopUp, 2) ?></span>
                 <?php endif; ?>
-                <span class="badge bg-info text-dark">Activities: RM <?= number_format($addonTotal, 2) ?></span>
-                <span class="badge bg-primary">Total booking amount: RM <?= number_format($grandTotal, 2) ?></span>
+                <span class="badge bg-info text-dark"><span>Activities:</span> RM <?= number_format($addonTotal, 2) ?></span>
+                <span class="badge bg-primary"><span>Total booking amount:</span> RM <?= number_format($grandTotal, 2) ?></span>
             </div>
         </div>
         <?php if ($hasAssignedTripGroup && !$tripGroupBillIsFinal && (float)$tripGroupTopUpShare > 0): ?>
@@ -229,7 +246,12 @@ $itinerary = [
                                     <div class="col-md-6">
                                         <div class="border rounded p-3 h-100 activity-card">
                                             <h5 class="fw-bold mb-2"><?= htmlspecialchars($activity['A_name']) ?></h5>
-                                            <div class="text-primary fw-bold mb-2">RM <span><?= number_format((float)$activity['A_price'], 2) ?></span></div>
+                                            <div class="text-primary fw-bold mb-2">
+                                                RM <span><?= number_format((float)$activity['A_price'], 2) ?></span>
+                                                <?php if (stripos((string)$activity['A_name'], 'hiking') !== false && (float)$activity['A_price'] <= 0): ?>
+                                                    <span class="text-success">(Free)</span>
+                                                <?php endif; ?>
+                                            </div>
                                             <input type="hidden" class="activity-price" value="<?= htmlspecialchars($activity['A_price']) ?>">
                                             <label class="form-label small" for="activity-<?= $activityId ?>">Tickets / persons</label>
                                             <input

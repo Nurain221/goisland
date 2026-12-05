@@ -131,7 +131,12 @@ require_once '../includes/navbar.php';
                 <?php foreach ($activities as $activity): ?>
                     <tr>
                         <td class="fw-bold"><?= htmlspecialchars($activity['A_name']) ?></td>
-                        <td>RM <?= number_format((float)$activity['A_price'], 2) ?></td>
+                        <td>
+                            RM <?= number_format((float)$activity['A_price'], 2) ?>
+                            <?php if (stripos((string)$activity['A_name'], 'hiking') !== false && (float)$activity['A_price'] <= 0): ?>
+                                <span class="text-success">(Free)</span>
+                            <?php endif; ?>
+                        </td>
                         <td><?= (int)$activity['A_dailyLimit'] ?></td>
                         <td><span class="badge <?= $activity['A_isAvailableToday'] ? 'bg-success' : 'bg-secondary' ?>"><?= $activity['A_isAvailableToday'] ? 'Available' : 'Unavailable' ?></span></td>
                         <td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="manage_activities.php?schedule=<?= (int)$activity['ActivityID'] ?>">Schedule</a><a class="btn btn-sm btn-outline-primary" href="manage_activities.php?edit=<?= (int)$activity['ActivityID'] ?>">Edit</a><form method="POST" class="d-inline" onsubmit="return confirm('Delete this activity?');"><input type="hidden" name="action" value="delete"><input type="hidden" name="activity_id" value="<?= (int)$activity['ActivityID'] ?>"><button class="btn btn-sm btn-outline-danger">Delete</button></form></td>

@@ -15,8 +15,87 @@ class User {
         return $stmt->fetch() ? true : false;
     }
 
+    public static function validateRegistrationData(array $data) {
+        $errors = [];
+        $roleId = filter_var($data['role_id'] ?? null, FILTER_VALIDATE_INT);
+        $name = trim((string)($data['u_name'] ?? ''));
+        $email = trim((string)($data['u_email'] ?? ''));
+        $phone = trim((string)($data['u_phonenum'] ?? ''));
+        $password = (string)($data['u_password'] ?? '');
+        $nationality = trim((string)($data['u_nationality'] ?? ''));
+        $icNumber = trim((string)($data['u_icnum'] ?? ''));
+        $passportNumber = trim((string)($data['u_passportnum'] ?? ''));
+        $companyName = trim((string)($data['u_companyname'] ?? ''));
+
+        if (!$roleId || !in_array($roleId, [2, 3, 4], true)) {
+            $errors[] = 'Please select a valid user role.';
+        }
+        if ($name === '') {
+            $errors[] = 'Full name is required.';
+        } elseif (mb_strlen($name, 'UTF-8') < 2) {
+            $errors[] = 'Full name must be at least 2 characters long.';
+        } elseif (mb_strlen($name, 'UTF-8') > 100) {
+            $errors[] = 'Full name must be 100 characters or fewer.';
+        }
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            $errors[] = 'Enter a valid email address.';
+        } elseif (mb_strlen($email, 'UTF-8') > 100) {
+            $errors[] = 'Email address must be 100 characters or fewer.';
+        }
+        if ($phone === '') {
+            $errors[] = 'Phone number is required.';
+        } elseif (!preg_match('/^\+?[0-9][0-9(). -]*[0-9]$/', $phone)
+            || preg_match_all('/[0-9]/', $phone) < 7
+            || preg_match_all('/[0-9]/', $phone) > 15
+            || mb_strlen($phone, 'UTF-8') > 20) {
+            $errors[] = 'Enter a valid phone number with 7 to 15 digits.';
+        }
+        if (strlen($password) < 8) {
+            $errors[] = 'Password must be at least 8 characters long.';
+        } elseif (strlen($password) > 72) {
+            $errors[] = 'Password must be 72 bytes or fewer.';
+        } elseif (!preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
+            $errors[] = 'Password must contain at least one letter and one number.';
+        }
+
+        if ($roleId === 4) {
+            $isMalaysian = strcasecmp($nationality, 'Malaysian') === 0;
+            if ($isMalaysian) {
+                if (!preg_match('/^[0-9]{6}-?[0-9]{2}-?[0-9]{4}$/', $icNumber)) {
+                    $errors[] = 'Enter a valid 12-digit IC number for Malaysian tourists.';
+                }
+            } else {
+                if ($nationality === '') {
+                    $errors[] = 'Nationality is required for foreign tourists.';
+                } elseif (mb_strlen($nationality, 'UTF-8') > 50) {
+                    $errors[] = 'Nationality must be 50 characters or fewer.';
+                }
+                if (!preg_match('/^[A-Za-z0-9-]{5,30}$/', $passportNumber)) {
+                    $errors[] = 'Enter a valid passport number (5 to 30 letters, numbers, or hyphens).';
+                }
+            }
+        } elseif ($roleId === 3) {
+            if (!preg_match('/^[0-9]{6}-?[0-9]{2}-?[0-9]{4}$/', $icNumber)) {
+                $errors[] = 'Enter a valid 12-digit IC number for boatmen.';
+            }
+        } elseif ($roleId === 2) {
+            if ($companyName === '') {
+                $errors[] = 'Company name is required for agents.';
+            } elseif (mb_strlen($companyName, 'UTF-8') > 100) {
+                $errors[] = 'Company name must be 100 characters or fewer.';
+            }
+        }
+
+        return $errors;
+    }
+
     // Register User
     public function register($data) {
+        $validationErrors = self::validateRegistrationData($data);
+        if ($validationErrors) {
+            return ['success' => false, 'message' => implode(' ', $validationErrors)];
+        }
+
         if ($this->emailExists($data['u_email'])) {
             return ["success" => false, "message" => "An account with this email already exists."];
         }
@@ -65,6 +144,7 @@ class User {
             $_SESSION['user_name'] = $user['u_name'];
             $_SESSION['role_id']   = $user['role_id'];
             $_SESSION['role_name'] = $user['role_name'];
+            $_SESSION['preferred_language'] = $user['u_preferredlang'] ?: 'English';
 
             return ["success" => true, "role_name" => $user['role_name']];
         }

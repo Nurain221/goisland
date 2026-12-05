@@ -256,7 +256,7 @@ $logoOk    = file_exists(__DIR__ . '/' . MANIFEST_LOGO_PATH);
                         <td><?= $p ? up($p['p_passportmykadno']) : '' ?></td>
                         <td class="f"><?= $p ? up($p['p_nationality']) : '' ?></td>
                         <td class="c"><?= $p ? up($p['p_gender']) : '' ?></td>
-                        <td class="f"><?= $p ? up($p['p_activity'] ?? '') : '' ?></td>
+                        <td class="f"><?= $i === 0 ? 'FISHING' : '' ?></td>
                         <td><?= $p ? up($p['p_emergencycontactname'] ?? '') : '' ?></td>
                         <td class="f"><?= $p ? htmlspecialchars((string)($p['p_emergencycontact'] ?? '')) : '' ?></td>
                     </tr>

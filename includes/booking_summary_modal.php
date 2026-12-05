@@ -20,6 +20,8 @@
         $hasAssignedTripGroup = !empty($booking['trip_group_is_assigned']);
         $tripGroupTopUpShare = $booking['trip_group_top_up_share'];
         $tripGroupBillIsFinal = !empty($booking['trip_group_bill_is_final']);
+        $isClosedBooking = ($booking['b_status'] ?? '') === 'Cancelled'
+            || ($booking['b_admin_approval'] ?? '') === 'Rejected';
         $currentTotalDue = (float)($booking['current_total_due'] ?? $booking['b_totaloutstandingbalance']);
         $fareBasis = $tripGroupFareTotal !== null ? (float)$tripGroupFareTotal : $passengerFareSubtotal;
         $potentialTopUp = max(0, Booking::MINIMUM_TRIP_FARE - $fareBasis);
@@ -30,6 +32,26 @@
             <div class="col-sm-6"><strong>Passengers:</strong> <?= (int)$booking['b_passengercount'] ?></div>
             <div class="col-sm-6"><strong>Admin approval:</strong> <?= htmlspecialchars($booking['b_admin_approval'] ?? 'Pending') ?></div>
             <div class="col-sm-6"><strong>Trip status:</strong> <?= htmlspecialchars($booking['b_status'] ?? 'Pending') ?></div>
+            <?php if (($booking['b_admin_approval'] ?? '') === 'Approved' && ($booking['b_status'] ?? '') === 'Confirmed' && !empty($booking['boat_id'])): ?>
+                <div class="col-12">
+                    <section class="rounded border bg-light p-3" aria-label="Assigned boat and boatman details">
+                        <h6 class="fw-bold mb-2">Assigned boat and boatman</h6>
+                        <div class="row g-2">
+                            <div class="col-sm-6"><strong>Boat:</strong> <?= htmlspecialchars($booking['boat_name'] ?: 'Vessel') ?></div>
+                            <div class="col-sm-6"><strong>Boat number:</strong> <?= htmlspecialchars($booking['boat_registration_no'] ?: 'Not provided') ?></div>
+                            <div class="col-sm-6"><strong>Boatman:</strong> <?= htmlspecialchars($booking['boatman_name'] ?: 'Not provided') ?></div>
+                            <div class="col-sm-6">
+                                <strong>Boatman contact:</strong>
+                                <?php if (!empty($booking['boatman_phone'])): ?>
+                                    <a href="tel:<?= htmlspecialchars($booking['boatman_phone'], ENT_QUOTES, 'UTF-8') ?>"><?= htmlspecialchars($booking['boatman_phone']) ?></a>
+                                <?php else: ?>
+                                    Not provided
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </section>
+                </div>
+            <?php endif; ?>
             <?php if (!empty($booking['trip_group_id'])): ?>
                 <div class="col-sm-6"><strong>Trip group:</strong> #TG-<?= str_pad((int)$booking['trip_group_id'], 4, '0', STR_PAD_LEFT) ?></div>
             <?php endif; ?>
@@ -108,7 +130,12 @@
                             <tr>
                                 <td><?= htmlspecialchars($addon['A_name']) ?></td>
                                 <td><?= $quantity ?></td>
-                                <td class="text-end">RM <?= number_format($unitPrice, 2) ?></td>
+                                <td class="text-end">
+                                    RM <?= number_format($unitPrice, 2) ?>
+                                    <?php if (stripos((string)$addon['A_name'], 'hiking') !== false && $unitPrice <= 0): ?>
+                                        <span class="text-success">(Free)</span>
+                                    <?php endif; ?>
+                                </td>
                                 <td class="text-end">RM <?= number_format((float)$addon['AO_subtotal'], 2) ?></td>
                             </tr>
                         <?php endforeach; ?>
@@ -116,7 +143,9 @@
                 </tbody>
                 <tfoot>
                     <tr><th colspan="3" class="text-end">Activity subtotal</th><th class="text-end">RM <?= number_format($addonTotal, 2) ?></th></tr>
-                    <tr><th colspan="3" class="text-end">Total booking amount due</th><th class="text-end">RM <?= number_format($currentTotalDue, 2) ?></th></tr>
+                    <?php if (!$isClosedBooking): ?>
+                        <tr><th colspan="3" class="text-end">Total booking amount due</th><th class="text-end">RM <?= number_format($currentTotalDue, 2) ?></th></tr>
+                    <?php endif; ?>
                 </tfoot>
             </table>
         </div>

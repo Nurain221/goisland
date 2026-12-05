@@ -181,9 +181,15 @@ class Booking {
 
     // Fetch all bookings for a specific user (Tourist/Agent)
     public function getBookingsByUser($userId) {
-        $sql = "SELECT b.*, COUNT(pm.passenger_id) AS total_passengers 
+        $sql = "SELECT b.*, COUNT(pm.passenger_id) AS total_passengers,
+                       bi.bi_name AS boat_name,
+                       bi.bi_registrationno AS boat_registration_no,
+                       boatman.u_name AS boatman_name,
+                       boatman.u_phonenum AS boatman_phone
                 FROM bookings b 
                 LEFT JOIN passenger_manifest pm ON b.booking_id = pm.booking_id 
+                LEFT JOIN boat_info bi ON bi.boat_id = b.boat_id
+                LEFT JOIN users boatman ON boatman.user_id = bi.user_id
                 WHERE b.user_id = :user_id 
                 GROUP BY b.booking_id 
                 ORDER BY b.created_at DESC";

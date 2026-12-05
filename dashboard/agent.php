@@ -75,7 +75,7 @@ require_once '../includes/navbar.php';
                             <th>Passengers</th>
                             <th>Admin Approval</th>
                             <th>Trip / Boat Status</th>
-                            <th>Current Total Due</th>
+                            <th>Current Total</th>
                             <th>Created On</th>
                             <th class="text-end">Action</th>
                         </tr></thead>
@@ -91,6 +91,7 @@ require_once '../includes/navbar.php';
                                 $hasTripGroup = !empty($b['trip_group_id']);
                                 $isTripDay = $b['b_date'] <= $todayMalaysia;
                                 $currentTotalDue = (float)($b['current_total_due'] ?? $b['b_totaloutstandingbalance']);
+                                $isClosedBooking = $tripStatus === 'Cancelled' || $adminStatus === 'Rejected';
                             ?>
                             <tr class="booking-summary-row" tabindex="0" role="button" data-summary-template="booking-summary-<?= (int)$b['booking_id'] ?>" aria-label="View summary for booking BK-<?= (int)$b['booking_id'] ?>">
                                 <td class="fw-bold">#BK-<?= str_pad((int)$b['booking_id'], 4, '0', STR_PAD_LEFT) ?></td>
@@ -130,15 +131,19 @@ require_once '../includes/navbar.php';
                                     <?php endif; ?>
                                 </td>
                                 <td class="fw-semibold">
-                                    RM <?= number_format($currentTotalDue, 2) ?>
-                                    <?php if (!empty($b['trip_group_top_up_share'])): ?>
-                                        <div class="small text-muted">
-                                            <?= !empty($b['trip_group_bill_is_final']) ? 'Final' : 'Estimated' ?>
-                                            group top-up share: RM <?= number_format((float)$b['trip_group_top_up_share'], 2) ?>
-                                        </div>
-                                    <?php endif; ?>
-                                    <?php if (!empty($b['trip_group_top_up_share']) && empty($b['trip_group_bill_is_final'])): ?>
-                                        <div class="small text-muted">Final amount is set at 12:00 AM on the trip date.</div>
+                                    <?php if ($isClosedBooking): ?>
+                                        <span class="text-muted">Not applicable</span>
+                                    <?php else: ?>
+                                        RM <?= number_format($currentTotalDue, 2) ?>
+                                        <?php if (!empty($b['trip_group_top_up_share'])): ?>
+                                            <div class="small text-muted">
+                                                <?= !empty($b['trip_group_bill_is_final']) ? 'Final' : 'Estimated' ?>
+                                                group top-up share: RM <?= number_format((float)$b['trip_group_top_up_share'], 2) ?>
+                                            </div>
+                                        <?php endif; ?>
+                                        <?php if (!empty($b['trip_group_top_up_share']) && empty($b['trip_group_bill_is_final'])): ?>
+                                            <div class="small text-muted">Final amount is set at 12:00 AM on the trip date.</div>
+                                        <?php endif; ?>
                                     <?php endif; ?>
                                 </td>
                                 <td class="small text-muted"><?= date('d M Y, h:i A', strtotime($b['created_at'])) ?></td>

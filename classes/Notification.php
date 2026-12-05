@@ -31,7 +31,7 @@ class Notification {
         $limit = max(1, min(100, (int)$limit));
         $offset = max(0, (int)$offset);
         $stmt = $this->db->prepare("
-            SELECT notification_id, booking_id, trip_group_id, title, message,
+            SELECT notification_id, booking_id, trip_group_id, title, message, category,
                    target_url, is_read, created_at, read_at
             FROM notifications
             WHERE user_id = :user_id

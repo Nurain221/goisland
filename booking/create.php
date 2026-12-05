@@ -126,6 +126,45 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 $pageTitle = "Create Booking Request";
 require_once '../includes/header.php';
+$bookingUiPhrases = [
+    'Passenger #',
+    'Trip Leader',
+    'Full Name (as in MyKad / Passport)',
+    'Enter the passenger\'s full legal name.',
+    'MyKad / Passport Number',
+    'Enter the ID number exactly as printed on the document.',
+    'Nationality',
+    'Select nationality',
+    'Malaysia',
+    'China',
+    'Singapore',
+    'Hong Kong',
+    'Taiwan',
+    'Korea',
+    'Others',
+    'Gender',
+    'Male',
+    'Female',
+    'Age',
+    'Age 12 and under is charged at the child fare.',
+    'Use the same emergency contact as Passenger 1 (Trip Leader)',
+    '(optional)',
+    'Emergency Contact Name',
+    'Emergency Contact Phone No.',
+    'Use 7 to 15 digits. Spaces, parentheses, periods, hyphens, and a leading + are allowed.',
+    'Use 7 to 15 digits, for example +60123456789.',
+    'Fare category',
+    'Adult',
+    'Child',
+    'Submit Booking Request',
+    'Submitting Booking...',
+    'Passenger fares are RM {total}, below the RM {minimum} minimum operating cost. If this booking cannot be combined with other passengers, you may need to pay an additional RM {topup}. No top-up is charged now.',
+];
+$activeBookingTranslations = goisland_translations()[goisland_current_language()] ?? [];
+$bookingUiText = [];
+foreach ($bookingUiPhrases as $phrase) {
+    $bookingUiText[$phrase] = $activeBookingTranslations[$phrase] ?? $phrase;
+}
 require_once '../includes/navbar.php';
 ?>
 
@@ -141,8 +180,16 @@ require_once '../includes/navbar.php';
                     <?php if (!empty($errors)): ?>
                         <div class="alert alert-danger">
                             <ul class="mb-0 ps-3">
-                                <?php foreach ($errors as$error): ?>
-                                    <li><?= $error ?></li>
+                                <?php foreach ($errors as $error): ?>
+                                    <?php
+                                    if (preg_match('/^Passenger #(\d+|unknown): (.+)$/', $error, $errorParts)) {
+                                        $displayError = goisland_translate_value('Passenger #') . $errorParts[1] . ': '
+                                            . goisland_translate_value($errorParts[2]);
+                                    } else {
+                                        $displayError = goisland_translate_value($error);
+                                    }
+                                    ?>
+                                    <li><?= $displayError ?></li>
                                 <?php endforeach; ?>
                             </ul>
                         </div>
@@ -165,7 +212,7 @@ require_once '../includes/navbar.php';
                                 <select name="b_passengercount" id="passengerCountSelect" class="form-select" required>
                                     <option value="" disabled selected>-- Select total passengers --</option>
                                     <?php for ($i = 1; $i <= 12; $i++): ?>
-                                        <option value="<?= $i ?>" <?= (int)$passengerCount === $i ? 'selected' : '' ?>><?= $i ?> Passenger<?= $i > 1 ? 's' : '' ?></option>
+                                        <option value="<?= $i ?>" <?= (int)$passengerCount === $i ? 'selected' : '' ?>><?= $i ?> <?= goisland_translate_value($i === 1 ? 'Passenger' : 'Passengers') ?></option>
                                     <?php endfor; ?>
                                 </select>
                                 <div class="form-text">Include the trip leader in the passenger count. Maximum 12 passengers.</div>
@@ -221,6 +268,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const submitButton = document.getElementById('submitBookingButton');
     const fareRates = <?= json_encode($fareRates, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     const submittedPassengers = <?= json_encode(array_values($passengersRaw), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+    const bookingUiText = <?= json_encode($bookingUiText, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
     const shouldRestoreSubmission = <?= json_encode($_SERVER['REQUEST_METHOD'] === 'POST' && $passengerCount !== false && $passengerCount > 0 && $passengerCount <= 12) ?>;
     const submittedPassengerCount = <?= json_encode($passengerCount) ?>;
     const passengerFareSubtotalElement = document.getElementById('passengerFareSubtotal');
@@ -229,6 +277,16 @@ document.addEventListener('DOMContentLoaded', function() {
     const minimumTopUpRow = document.getElementById('minimumTopUpRow');
     const minimumTopUpAmountElement = document.getElementById('minimumTopUpAmount');
     const minimumTripFare = <?= json_encode(Booking::MINIMUM_TRIP_FARE) ?>;
+
+    function translateBookingText(phrase) {
+        return bookingUiText[phrase] || phrase;
+    }
+
+    function bookingHtmlText(phrase) {
+        const element = document.createElement('span');
+        element.textContent = translateBookingText(phrase);
+        return element.innerHTML;
+    }
 
     function updateBookingFare() {
         let total = 0;
@@ -249,7 +307,7 @@ document.addEventListener('DOMContentLoaded', function() {
             total += Number(fareRates[group][type] || 0);
             completeFareCount += 1;
             card.querySelector('.passenger-fare').textContent = Number(fareRates[group][type] || 0).toFixed(2);
-            card.querySelector('.passenger-category').textContent = type;
+            card.querySelector('.passenger-category').textContent = translateBookingText(type);
             fareDisplay.classList.remove('d-none');
         });
         total = Number(total.toFixed(2));
@@ -260,12 +318,16 @@ document.addEventListener('DOMContentLoaded', function() {
         fareTotalElement.textContent = total.toFixed(2);
         const belowMinimum = allFaresReady && total < minimumTripFare;
         minimumFareNotice.classList.toggle('d-none', !belowMinimum);
+        const minimumFareNoticeTemplate = translateBookingText('Passenger fares are RM {total}, below the RM {minimum} minimum operating cost. If this booking cannot be combined with other passengers, you may need to pay an additional RM {topup}. No top-up is charged now.');
         minimumFareNotice.textContent = belowMinimum
-            ? 'Passenger fares are RM ' + total.toFixed(2) + ', below the RM ' + minimumTripFare.toFixed(2) + ' minimum operating cost. If this booking cannot be combined with other passengers, you may need to pay an additional RM ' + potentialTopUp.toFixed(2) + '. No top-up is charged now.'
+            ? minimumFareNoticeTemplate
+                .replace('{total}', total.toFixed(2))
+                .replace('{minimum}', minimumTripFare.toFixed(2))
+                .replace('{topup}', potentialTopUp.toFixed(2))
             : '';
         minimumTopUpRow.classList.toggle('d-none', !belowMinimum);
         submitButton.disabled = false;
-        submitButton.textContent = 'Submit Booking Request';
+        submitButton.textContent = translateBookingText('Submit Booking Request');
     }
 
     bookingForm.addEventListener('submit', function() {
@@ -274,7 +336,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         updateBookingFare();
         submitButton.disabled = true;
-        submitButton.textContent = 'Submitting Booking...';
+        submitButton.textContent = translateBookingText('Submitting Booking...');
     });
 
     passengerSelect.addEventListener('change', function() {
@@ -289,64 +351,64 @@ document.addEventListener('DOMContentLoaded', function() {
                 card.className = 'card mb-3 border-light bg-light shadow-sm passenger-card';
                 card.innerHTML = `
                     <div class="card-header bg-secondary text-white fw-semibold py-2">
-                        Passenger #${i + 1}${i === 0 ? ' — Trip Leader' : ''}
+                        ${bookingHtmlText('Passenger #')}${i + 1}${i === 0 ? ` — ${bookingHtmlText('Trip Leader')}` : ''}
                     </div>
                     <div class="card-body">
                         <div class="row g-3">
                             <div class="col-md-6">
-                                <label class="form-label small fw-semibold">Full Name (as in MyKad / Passport) <span class="text-danger" aria-hidden="true">*</span></label>
+                                <label class="form-label small fw-semibold">${bookingHtmlText('Full Name (as in MyKad / Passport)')} <span class="text-danger" aria-hidden="true">*</span></label>
                                 <input type="text" name="passengers[${i}][fullname]" class="form-control form-control-sm" autocomplete="name" required>
-                                <div class="form-text">Enter the passenger's full legal name.</div>
+                                <div class="form-text">${bookingHtmlText('Enter the passenger\'s full legal name.')}</div>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label small fw-semibold">MyKad / Passport Number <span class="text-danger" aria-hidden="true">*</span></label>
+                                <label class="form-label small fw-semibold">${bookingHtmlText('MyKad / Passport Number')} <span class="text-danger" aria-hidden="true">*</span></label>
                                 <input type="text" name="passengers[${i}][id_no]" class="form-control form-control-sm" required>
-                                <div class="form-text">Enter the ID number exactly as printed on the document.</div>
+                                <div class="form-text">${bookingHtmlText('Enter the ID number exactly as printed on the document.')}</div>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-semibold">Nationality <span class="text-danger" aria-hidden="true">*</span></label>
+                                <label class="form-label small fw-semibold">${bookingHtmlText('Nationality')} <span class="text-danger" aria-hidden="true">*</span></label>
                                 <select name="passengers[${i}][nationality]" class="form-select form-select-sm passenger-nationality" required>
-                                    <option value="" disabled selected>Select nationality</option>
-                                    <option value="Malaysia">Malaysia</option>
-                                    <option value="China">China</option>
-                                    <option value="Singapore">Singapore</option>
-                                    <option value="Hong Kong">Hong Kong</option>
-                                    <option value="Taiwan">Taiwan</option>
-                                    <option value="Korea">Korea</option>
-                                    <option value="Others">Others</option>
+                                    <option value="" disabled selected>${bookingHtmlText('Select nationality')}</option>
+                                    <option value="Malaysia">${bookingHtmlText('Malaysia')}</option>
+                                    <option value="China">${bookingHtmlText('China')}</option>
+                                    <option value="Singapore">${bookingHtmlText('Singapore')}</option>
+                                    <option value="Hong Kong">${bookingHtmlText('Hong Kong')}</option>
+                                    <option value="Taiwan">${bookingHtmlText('Taiwan')}</option>
+                                    <option value="Korea">${bookingHtmlText('Korea')}</option>
+                                    <option value="Others">${bookingHtmlText('Others')}</option>
                                 </select>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-semibold">Gender <span class="text-danger" aria-hidden="true">*</span></label>
+                                <label class="form-label small fw-semibold">${bookingHtmlText('Gender')} <span class="text-danger" aria-hidden="true">*</span></label>
                                 <select name="passengers[${i}][gender]" class="form-select form-select-sm" required>
-                                    <option value="Male">Male</option>
-                                    <option value="Female">Female</option>
+                                    <option value="Male">${bookingHtmlText('Male')}</option>
+                                    <option value="Female">${bookingHtmlText('Female')}</option>
                                 </select>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label small fw-semibold">Age <span class="text-danger" aria-hidden="true">*</span></label>
+                                <label class="form-label small fw-semibold">${bookingHtmlText('Age')} <span class="text-danger" aria-hidden="true">*</span></label>
                                 <input type="number" name="passengers[${i}][age]" class="form-control form-control-sm passenger-age" min="0" max="120" step="1" required>
-                                <div class="form-text">Age 12 and under is charged at the child fare.</div>
+                                <div class="form-text">${bookingHtmlText('Age 12 and under is charged at the child fare.')}</div>
                             </div>
                             ${i > 0 ? `
                             <div class="col-12">
                                 <div class="form-check">
                                     <input type="checkbox" class="form-check-input same-leader-contact" id="sameLeaderContact${i}">
-                                    <label class="form-check-label small" for="sameLeaderContact${i}">Use the same emergency contact as Passenger 1 (Trip Leader) <span class="text-muted">(optional)</span></label>
+                                    <label class="form-check-label small" for="sameLeaderContact${i}">${bookingHtmlText('Use the same emergency contact as Passenger 1 (Trip Leader)')} <span class="text-muted">${bookingHtmlText('(optional)')}</span></label>
                                 </div>
                             </div>
                             ` : ''}
                             <div class="col-md-6">
-                                <label class="form-label small fw-semibold">Emergency Contact Name <span class="text-danger" aria-hidden="true">*</span></label>
+                                <label class="form-label small fw-semibold">${bookingHtmlText('Emergency Contact Name')} <span class="text-danger" aria-hidden="true">*</span></label>
                                 <input type="text" name="passengers[${i}][contact_name]" class="form-control form-control-sm emergency-contact-name" required>
                             </div>
                             <div class="col-md-6">
-                                <label class="form-label small fw-semibold">Emergency Contact Phone No. <span class="text-danger" aria-hidden="true">*</span></label>
-                                <input type="tel" name="passengers[${i}][contact]" class="form-control form-control-sm emergency-contact-phone" inputmode="tel" maxlength="26" pattern="\\+?[0-9][0-9 ().-]{5,24}" title="Use 7 to 15 digits. Spaces, parentheses, periods, hyphens, and a leading + are allowed." required>
-                                <div class="form-text">Use 7 to 15 digits, for example +60123456789.</div>
+                                <label class="form-label small fw-semibold">${bookingHtmlText('Emergency Contact Phone No.')} <span class="text-danger" aria-hidden="true">*</span></label>
+                                <input type="tel" name="passengers[${i}][contact]" class="form-control form-control-sm emergency-contact-phone" inputmode="tel" maxlength="26" pattern="\\+?[0-9][0-9 ().-]{5,24}" title="${bookingHtmlText('Use 7 to 15 digits. Spaces, parentheses, periods, hyphens, and a leading + are allowed.')}" required>
+                                <div class="form-text">${bookingHtmlText('Use 7 to 15 digits, for example +60123456789.')}</div>
                             </div>
                             <div class="col-md-6 passenger-fare-display d-none">
-                                <span class="form-label small fw-semibold">Fare category</span>
+                                <span class="form-label small fw-semibold">${bookingHtmlText('Fare category')}</span>
                                 <div><span class="passenger-category"></span> — RM <span class="passenger-fare"></span></div>
                             </div>
                         </div>

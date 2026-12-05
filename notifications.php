@@ -88,6 +88,9 @@ require_once 'includes/navbar.php';
                         <div class="flex-grow-1">
                             <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
                                 <h2 class="h6 fw-bold mb-0"><?= htmlspecialchars($notification['title']) ?></h2>
+                                <?php if (($notification['category'] ?? 'general') === 'important'): ?>
+                                    <span class="badge text-bg-danger">Important</span>
+                                <?php endif; ?>
                                 <?php if ((int)$notification['is_read'] === 0): ?>
                                     <span class="badge text-bg-primary">New</span>
                                 <?php endif; ?>
