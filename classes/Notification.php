@@ -93,6 +93,33 @@ class Notification {
         );
     }
 
+    public function notifyBookingOwnerAndAdmins($bookingId, $title, $message, $adminTarget, array $excludeUserIds = []) {
+        $stmt = $this->db->prepare("
+            SELECT user_id AS owner_id
+            FROM bookings
+            WHERE booking_id = :booking_id
+        ");
+        $stmt->execute([':booking_id' => $bookingId]);
+        $booking = $stmt->fetch();
+        if (!$booking) {
+            throw new RuntimeException('Cannot notify parties because the booking was not found.');
+        }
+
+        $recipientIds = array_merge(
+            [(int)$booking['owner_id']],
+            $this->getAdminUserIds()
+        );
+        $this->createForUsers(
+            $recipientIds,
+            $title,
+            $message,
+            (int)$bookingId,
+            null,
+            $adminTarget,
+            $excludeUserIds
+        );
+    }
+
     public function notifyTripGroupParties($tripGroupId, $title, $message, $adminTarget, array $excludeUserIds = []) {
         $stmt = $this->db->prepare("
             SELECT b.user_id AS owner_id, bi.user_id AS boatman_id

@@ -256,7 +256,7 @@ class WaterSportActivity {
             $balanceStmt->execute([':total' => $total, ':booking_id' => $bookingId]);
 
             $notifications = new Notification($this->db);
-            $notifications->notifyBookingParties(
+            $notifications->notifyBookingOwnerAndAdmins(
                 (int)$bookingId,
                 'Activity add-ons updated',
                 "Activity add-ons for booking #BK-{$bookingId} were updated. The total is RM " . number_format($total, 2) . '.',

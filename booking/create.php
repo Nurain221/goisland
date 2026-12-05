@@ -258,6 +258,24 @@ require_once '../includes/navbar.php';
     </div>
 </div>
 
+<div class="modal fade" id="bookingConfirmationModal" tabindex="-1" aria-labelledby="bookingConfirmationModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title fw-bold" id="bookingConfirmationModalLabel">Confirm booking details</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                Before submitting, please confirm that the trip date, passenger names, identification numbers, and emergency contact information are complete and correct.
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Go back and review</button>
+                <button type="button" class="btn btn-primary" id="confirmBookingSubmission">Yes, all information is correct — submit booking</button>
+            </div>
+        </div>
+    </div>
+</div>
+
 <!-- Dynamic Manifest Generator Script -->
 <script>
 document.addEventListener('DOMContentLoaded', function() {
@@ -277,6 +295,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const minimumTopUpRow = document.getElementById('minimumTopUpRow');
     const minimumTopUpAmountElement = document.getElementById('minimumTopUpAmount');
     const minimumTripFare = <?= json_encode(Booking::MINIMUM_TRIP_FARE) ?>;
+    const confirmationModal = bootstrap.Modal.getOrCreateInstance(document.getElementById('bookingConfirmationModal'));
+    const confirmBookingButton = document.getElementById('confirmBookingSubmission');
+    let bookingSubmissionConfirmed = false;
 
     function translateBookingText(phrase) {
         return bookingUiText[phrase] || phrase;
@@ -330,13 +351,29 @@ document.addEventListener('DOMContentLoaded', function() {
         submitButton.textContent = translateBookingText('Submit Booking Request');
     }
 
-    bookingForm.addEventListener('submit', function() {
+    bookingForm.addEventListener('submit', function(event) {
         if (!bookingForm.checkValidity()) {
+            return;
+        }
+        if (!bookingSubmissionConfirmed) {
+            event.preventDefault();
+            updateBookingFare();
+            confirmationModal.show();
             return;
         }
         updateBookingFare();
         submitButton.disabled = true;
         submitButton.textContent = translateBookingText('Submitting Booking...');
+    });
+
+    confirmBookingButton.addEventListener('click', function() {
+        if (bookingSubmissionConfirmed) {
+            return;
+        }
+        bookingSubmissionConfirmed = true;
+        confirmBookingButton.disabled = true;
+        confirmationModal.hide();
+        bookingForm.requestSubmit();
     });
 
     passengerSelect.addEventListener('change', function() {
