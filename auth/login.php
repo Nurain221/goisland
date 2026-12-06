@@ -49,7 +49,7 @@ require_once '../includes/header.php';
     <div class="row justify-content-center">
         <div class="col-md-5 col-lg-4">
             <div class="card shadow-sm border-0">
-                <div class="card-header bg-success text-white py-3">
+                <div class="card-header auth-card-header py-3">
                     <h4 class="mb-0 text-center fw-bold">GoIsland Login</h4>
                 </div>
                 <div class="card-body p-4">
@@ -66,11 +66,11 @@ require_once '../includes/header.php';
                             <label class="form-label fw-semibold">Password</label>
                             <input type="password" name="u_password" class="form-control" placeholder="Enter your password" required>
                         </div>
-                        <button type="submit" class="btn btn-success w-100 py-2 fw-bold">Login</button>
+                        <button type="submit" class="btn auth-submit w-100 py-2 fw-bold">Login</button>
                     </form>
                     <div class="mt-4 text-center">
-                        <a href="forgot_password.php" class="text-decoration-none">Forgot password?</a><br>
-                        Don't have an account? <a href="register.php" class="text-decoration-none fw-semibold">Register here</a>
+                        <a href="forgot_password.php" class="auth-link text-decoration-none">Forgot password?</a><br>
+                        Don't have an account? <a href="register.php" class="auth-link text-decoration-none fw-semibold">Register here</a>
                     </div>
                 </div>
             </div>

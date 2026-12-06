@@ -35,12 +35,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
     } elseif (isset($_POST['change_password'])) {
-        $currentPassword = $_POST['current_password'] ?? '';
-        $newPassword = $_POST['new_password'] ?? '';
-        $confirmPassword = $_POST['confirm_password'] ?? '';
+        $currentPassword = is_string($_POST['current_password'] ?? null) ? $_POST['current_password'] : '';
+        $newPassword = is_string($_POST['new_password'] ?? null) ? $_POST['new_password'] : '';
+        $confirmPassword = is_string($_POST['confirm_password'] ?? null) ? $_POST['confirm_password'] : '';
+        $passwordErrors = User::passwordValidationErrors($newPassword);
 
-        if (strlen($newPassword) < 8) {
-            $message = 'New password must be at least 8 characters.';
+        if ($passwordErrors) {
+            $message = $passwordErrors[0];
             $messageType = 'danger';
         } elseif ($newPassword !== $confirmPassword) {
             $message = 'Password confirmation does not match.';
@@ -132,11 +133,13 @@ require_once 'includes/navbar.php';
                         </div>
                         <div class="mb-3">
                             <label class="form-label fw-semibold">New Password</label>
-                            <input type="password" name="new_password" class="form-control" minlength="8" required>
+                            <input type="password" name="new_password" class="form-control" minlength="8" maxlength="72" pattern="(?=.*[A-Za-z])(?=.*[0-9]).*" title="At least 8 characters, including at least one letter and one number." autocomplete="new-password" required>
+                            <div class="form-text">At least 8 characters, including at least one letter and one number.</div>
                         </div>
                         <div class="mb-3">
                             <label class="form-label fw-semibold">Confirm New Password</label>
-                            <input type="password" name="confirm_password" class="form-control" minlength="8" required>
+                            <input type="password" name="confirm_password" class="form-control" minlength="8" maxlength="72" pattern="(?=.*[A-Za-z])(?=.*[0-9]).*" title="At least 8 characters, including at least one letter and one number." autocomplete="new-password" required>
+                            <div class="form-text">At least 8 characters, including at least one letter and one number.</div>
                         </div>
                         <button type="submit" class="btn btn-dark w-100">Change Password</button>
                     </form>

@@ -15,6 +15,20 @@ class User {
         return $stmt->fetch() ? true : false;
     }
 
+    public static function passwordValidationErrors($password) {
+        $password = (string)$password;
+        if (strlen($password) < 8) {
+            return ['Password must be at least 8 characters long.'];
+        }
+        if (strlen($password) > 72) {
+            return ['Password must be 72 bytes or fewer.'];
+        }
+        if (!preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
+            return ['Password must contain at least one letter and one number.'];
+        }
+        return [];
+    }
+
     public static function validateRegistrationData(array $data) {
         $errors = [];
         $roleId = filter_var($data['role_id'] ?? null, FILTER_VALIDATE_INT);
@@ -50,13 +64,7 @@ class User {
             || mb_strlen($phone, 'UTF-8') > 20) {
             $errors[] = 'Enter a valid phone number with 7 to 15 digits.';
         }
-        if (strlen($password) < 8) {
-            $errors[] = 'Password must be at least 8 characters long.';
-        } elseif (strlen($password) > 72) {
-            $errors[] = 'Password must be 72 bytes or fewer.';
-        } elseif (!preg_match('/[A-Za-z]/', $password) || !preg_match('/[0-9]/', $password)) {
-            $errors[] = 'Password must contain at least one letter and one number.';
-        }
+        $errors = array_merge($errors, self::passwordValidationErrors($password));
 
         if ($roleId === 4) {
             $isMalaysian = strcasecmp($nationality, 'Malaysian') === 0;
@@ -209,6 +217,11 @@ class User {
     }
 
     public function changePassword($userId, $currentPassword, $newPassword) {
+        $passwordErrors = self::passwordValidationErrors($newPassword);
+        if ($passwordErrors) {
+            return ["success" => false, "message" => $passwordErrors[0]];
+        }
+
         $stmt = $this->db->prepare("SELECT u_password FROM users WHERE user_id = :user_id LIMIT 1");
         $stmt->execute([':user_id' => $userId]);
         $user = $stmt->fetch();

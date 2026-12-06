@@ -108,7 +108,7 @@ require_once '../includes/navbar.php';
             <div class="row align-items-center">
                 <div class="col-md-7">
                     <h5 class="fw-bold text-dark mb-1">
-                        🛥️ Assigned Vessel: <?= htmlspecialchars($boat['bi_name'] ?? 'N/A') ?>
+                        Boat Name: <?= htmlspecialchars($boat['bi_name'] ?? 'N/A') ?>
                     </h5>
                     <p class="text-muted mb-0">
                         <strong>Reg No:</strong> <?= htmlspecialchars($boat['bi_registrationno'] ?? 'N/A') ?> | 

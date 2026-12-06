@@ -8,6 +8,48 @@
     --app-sea-dark: #087f9a;
 }
 
+.auth-card-header {
+    border-bottom: 1px solid rgba(3, 4, 94, .12);
+    background: #caf0f8;
+    color: #03045e;
+}
+
+.auth-card-header h1,
+.auth-card-header h2,
+.auth-card-header h3,
+.auth-card-header h4,
+.auth-card-header h5,
+.auth-card-header h6 {
+    color: inherit;
+}
+
+.auth-submit {
+    border-color: #0077b6;
+    background: #0077b6;
+    color: #fff;
+}
+
+.auth-submit:hover,
+.auth-submit:focus-visible {
+    border-color: #023e8a;
+    background: #023e8a;
+    color: #fff;
+}
+
+.auth-link {
+    color: #0077b6;
+}
+
+.auth-link:hover {
+    color: #023e8a;
+}
+
+.auth-success-alert {
+    border-color: #90e0ef;
+    background: #caf0f8;
+    color: #03045e;
+}
+
 .app-authenticated {
     min-height: 100vh;
     padding: 70px 0 0 280px;
@@ -340,6 +382,15 @@
 
 .app-authenticated .card-header {
     border-radius: 15px 15px 0 0;
+}
+
+.app-authenticated .card-header.text-white h1,
+.app-authenticated .card-header.text-white h2,
+.app-authenticated .card-header.text-white h3,
+.app-authenticated .card-header.text-white h4,
+.app-authenticated .card-header.text-white h5,
+.app-authenticated .card-header.text-white h6 {
+    color: #fff;
 }
 
 .app-authenticated .table > :not(caption) > * > * {

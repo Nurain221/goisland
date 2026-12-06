@@ -105,7 +105,7 @@ require_once '../includes/header.php';
     <div class="row justify-content-center">
         <div class="col-md-6 col-lg-5">
             <div class="card shadow-sm border-0">
-                <div class="card-header bg-primary text-white py-3">
+                <div class="card-header auth-card-header py-3">
                     <h4 class="mb-0 text-center fw-bold">Create GoIsland Account</h4>
                 </div>
                 <div class="card-body p-4">
@@ -120,8 +120,8 @@ require_once '../includes/header.php';
                     <?php endif; ?>
 
                     <?php if ($success): ?>
-                        <div class="alert alert-success text-center">
-                            <?= $success ?> <br><a href="login.php" class="fw-bold alert-link">Login here</a>
+                        <div class="alert auth-success-alert text-center" role="status">
+                            <?= $success ?> <br><a href="login.php" class="fw-bold auth-link">Login here</a>
                         </div>
                     <?php endif; ?>
 
@@ -200,11 +200,11 @@ require_once '../includes/header.php';
                             </div>
                         </div>
 
-                        <button type="submit" id="submitBtn" class="btn btn-primary w-100 py-2 fw-bold d-none">Register</button>
+                        <button type="submit" id="submitBtn" class="btn auth-submit w-100 py-2 fw-bold d-none">Register</button>
                     </form>
 
                     <div class="mt-4 text-center">
-                        Already have an account? <a href="login.php" class="text-decoration-none fw-semibold">Login here</a>
+                        Already have an account? <a href="login.php" class="auth-link text-decoration-none fw-semibold">Login here</a>
                     </div>
                 </div>
             </div>
