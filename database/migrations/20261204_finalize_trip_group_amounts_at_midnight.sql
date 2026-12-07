@@ -62,7 +62,7 @@ CREATE EVENT IF NOT EXISTS finalize_trip_group_amounts_at_midnight
                                   ON pm.booking_id = b.booking_id
                                 LEFT JOIN (
                                     SELECT booking_id, SUM(AO_subtotal) AS activity_total
-                                    FROM ActivityAddOn
+                                    FROM activityaddon
                                     GROUP BY booking_id
                                 ) activity_totals
                                   ON activity_totals.booking_id = b.booking_id

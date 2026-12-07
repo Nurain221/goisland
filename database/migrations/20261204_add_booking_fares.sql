@@ -38,7 +38,7 @@ LEFT JOIN (
 ) fares ON fares.booking_id = b.booking_id
 LEFT JOIN (
     SELECT booking_id, SUM(AO_subtotal) AS addon_total
-    FROM ActivityAddOn
+    FROM activityaddon
     GROUP BY booking_id
 ) addons ON addons.booking_id = b.booking_id
 SET b.b_booking_total = COALESCE(fares.booking_total, 0.00),

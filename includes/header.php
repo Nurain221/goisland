@@ -16,9 +16,16 @@ if (isset($_SESSION['user_id']) && !isset($_SESSION['preferred_language'])) {
 $currentLanguage = goisland_current_language();
 ob_start('goisland_translate_output');
 $scriptDirectory = basename(dirname($_SERVER['SCRIPT_NAME'] ?? ''));
-$appBasePath = in_array($scriptDirectory, ['dashboard', 'admin', 'booking', 'boatman', 'reports', 'auth'], true)
+$isNestedPage = in_array($scriptDirectory, ['dashboard', 'admin', 'booking', 'boatman', 'reports', 'auth'], true);
+$appBasePath = $isNestedPage
     ? '../'
     : '';
+$scriptName = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '/');
+$appRootPath = $isNestedPage ? dirname(dirname($scriptName)) : dirname($scriptName);
+$appRootPath = rtrim($appRootPath, '/');
+if ($appRootPath === '.') {
+    $appRootPath = '';
+}
 ?>
 <!DOCTYPE html>
 <html lang="<?= htmlspecialchars(goisland_supported_languages()[$currentLanguage]['html'], ENT_QUOTES, 'UTF-8') ?>">
@@ -30,16 +37,18 @@ $appBasePath = in_array($scriptDirectory, ['dashboard', 'admin', 'booking', 'boa
     <!-- Bootstrap CSS -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="<?= htmlspecialchars($appBasePath) ?>assets/css/app.css" rel="stylesheet">
+    <link rel="icon" type="image/png" sizes="192x192" href="<?= htmlspecialchars($appRootPath . '/assets/img/goisland-icon-192.png', ENT_QUOTES, 'UTF-8') ?>">
+    <link rel="apple-touch-icon" href="<?= htmlspecialchars($appRootPath . '/assets/img/goisland-icon-192.png', ENT_QUOTES, 'UTF-8') ?>">
     
     <!-- PWA Manifest & Theme Color -->
-    <link rel="manifest" href="/goisland/manifest.json">
+    <link rel="manifest" href="<?= htmlspecialchars($appRootPath . '/manifest.json', ENT_QUOTES, 'UTF-8') ?>">
     <meta name="theme-color" content="#0d6efd">
     
     <!-- Register Service Worker -->
     <script>
       if ('serviceWorker' in navigator) {
         window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/goisland/sw.js')
+          navigator.serviceWorker.register(<?= json_encode($appRootPath . '/sw.js') ?>)
             .then(reg => console.log('Service Worker registered!', reg))
             .catch(err => console.error('Service Worker registration failed:', err));
         });

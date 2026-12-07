@@ -47,8 +47,8 @@ class FinancialLedger {
             SELECT a.A_name,
                    SUM(ao.AO_quantityBooked) AS quantity,
                    SUM(ao.AO_subtotal) AS revenue
-            FROM ActivityAddOn ao
-            JOIN Activity a ON a.ActivityID = ao.ActivityID
+            FROM activityaddon ao
+            JOIN activity a ON a.ActivityID = ao.ActivityID
             JOIN bookings b ON b.booking_id = ao.booking_id
             WHERE b.b_status = 'Completed'
               AND b.b_date >= :start_date

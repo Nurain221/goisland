@@ -218,8 +218,8 @@ class Booking {
 
         $addonStmt = $this->db->prepare("
             SELECT ao.booking_id, a.A_name, a.A_price, ao.AO_quantityBooked, ao.AO_subtotal
-            FROM ActivityAddOn ao
-            JOIN Activity a ON a.ActivityID = ao.ActivityID
+            FROM activityaddon ao
+            JOIN activity a ON a.ActivityID = ao.ActivityID
             WHERE ao.booking_id IN ($placeholders)
             ORDER BY ao.booking_id, a.A_name
         ");
@@ -246,7 +246,7 @@ class Booking {
                 LEFT JOIN passenger_manifest pm ON pm.booking_id = b.booking_id
                 LEFT JOIN (
                     SELECT booking_id, SUM(AO_subtotal) AS activity_total
-                    FROM ActivityAddOn
+                    FROM activityaddon
                     GROUP BY booking_id
                 ) activity_totals ON activity_totals.booking_id = b.booking_id
                 WHERE b.trip_group_id IN ($groupPlaceholders)
@@ -282,6 +282,7 @@ class Booking {
                     $groupBillingByBookingId[$bookingId] = [
                         'passenger_fare_total' => $allocation['passenger_fare_total'],
                         'passenger_count' => $allocation['passenger_count'],
+                        'booking_count' => count($members),
                         'top_up_share' => $topUpShareCents === null ? null : $topUpShareCents / 100,
                         'current_total_due' => $currentTotalCents / 100,
                         'is_assigned' => $isAssigned,
@@ -298,6 +299,7 @@ class Booking {
             $groupBilling = $groupBillingByBookingId[$bookingId] ?? null;
             $booking['trip_group_passenger_fare_total'] = $groupBilling['passenger_fare_total'] ?? null;
             $booking['trip_group_passenger_count'] = $groupBilling['passenger_count'] ?? null;
+            $booking['trip_group_booking_count'] = $groupBilling['booking_count'] ?? null;
             $booking['trip_group_top_up_share'] = $groupBilling['top_up_share'] ?? null;
             $booking['trip_group_is_assigned'] = $groupBilling['is_assigned'] ?? false;
             $booking['trip_group_bill_is_final'] = $groupBilling['is_final'] ?? false;

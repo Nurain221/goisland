@@ -65,7 +65,7 @@ $menuGroups['Account'] = [
 ?>
 <aside class="app-sidebar" id="appSidebar" aria-label="Main navigation">
     <a class="app-brand" href="<?= htmlspecialchars($appBasePath) ?>dashboard/<?= htmlspecialchars($dashboardPage) ?>">
-        <span class="app-brand-mark" aria-hidden="true">⌖</span>
+        <img class="app-brand-mark" src="<?= htmlspecialchars($appBasePath) ?>assets/img/goisland-icon-192.png" alt="">
         <span class="app-brand-copy"><strong>GoIsland</strong><small><?= htmlspecialchars($role) ?></small></span>
     </a>
     <nav class="app-menu">

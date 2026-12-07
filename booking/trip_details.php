@@ -22,6 +22,7 @@ foreach ($activeBookings as &$activeBookingRow) {
             'current_total_due',
             'trip_group_passenger_fare_total',
             'trip_group_passenger_count',
+            'trip_group_booking_count',
             'trip_group_top_up_share',
             'trip_group_is_assigned',
             'trip_group_bill_is_final',
@@ -107,7 +108,7 @@ $bookingTotalsStmt = $db->prepare("
 ");
 $bookingTotalsStmt->execute([':booking_id' => $activeBooking['booking_id']]);
 $bookingTotals = $bookingTotalsStmt->fetch();
-$addonTotalStmt = $db->prepare("SELECT COALESCE(SUM(AO_subtotal), 0) FROM ActivityAddOn WHERE booking_id = :booking_id");
+$addonTotalStmt = $db->prepare("SELECT COALESCE(SUM(AO_subtotal), 0) FROM activityaddon WHERE booking_id = :booking_id");
 $addonTotalStmt->execute([':booking_id' => $activeBooking['booking_id']]);
 $addonTotal = (float)$addonTotalStmt->fetchColumn();
 $bookingTotal = (float)$bookingTotals['b_booking_total'];
@@ -118,6 +119,8 @@ $recordedTopUp = max(0, $bookingTotal - $passengerFareSubtotal);
 $tripGroupFareTotal = $activeBooking['trip_group_passenger_fare_total'] ?? null;
 $tripGroupTopUpShare = $activeBooking['trip_group_top_up_share'] ?? null;
 $hasAssignedTripGroup = !empty($activeBooking['trip_group_is_assigned']);
+$hasCombinedTripGroup = $hasAssignedTripGroup
+    && (int)($activeBooking['trip_group_booking_count'] ?? 0) > 1;
 $tripGroupBillIsFinal = !empty($activeBooking['trip_group_bill_is_final']);
 $fareBasis = $passengerFareSubtotal;
 $potentialTopUp = max(0, Booking::MINIMUM_TRIP_FARE - $fareBasis);
@@ -178,9 +181,10 @@ $itinerary = [
             </div>
             <div class="d-flex flex-wrap gap-2">
                 <span class="badge bg-secondary"><span>Passenger fares:</span> RM <?= number_format($passengerFareSubtotal, 2) ?></span>
-                <?php if ($hasAssignedTripGroup): ?>
-                    <span class="badge bg-secondary"><span>Combined group fares:</span> RM <?= number_format($tripGroupFareTotal, 2) ?></span>
-                <?php endif; ?>
+                <span class="badge bg-secondary">
+                    <span>Combined group fares:</span>
+                    <?= $hasCombinedTripGroup ? 'RM ' . number_format((float)$tripGroupFareTotal, 2) : '-' ?>
+                </span>
                 <?php if ($hasAssignedTripGroup): ?>
                     <span class="badge bg-warning text-dark">
                         <span><?= $tripGroupBillIsFinal ? 'Final group top-up share:' : 'Estimated group top-up share:' ?></span>

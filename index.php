@@ -54,14 +54,12 @@
             letter-spacing: -.03em;
         }
         .brand-mark {
-            display: grid;
-            width: 30px;
-            height: 30px;
-            place-items: center;
-            border-radius: 50%;
-            background: var(--sea-light);
-            color: var(--ink);
-            font-size: 17px;
+            display: block;
+            width: 38px;
+            height: 38px;
+            object-fit: contain;
+            border-radius: 7px;
+            background: #fff;
         }
         .nav-links { display: flex; align-items: center; gap: 30px; }
         .nav-links a {
@@ -99,7 +97,7 @@
 
         .hero {
             padding: 78px 0 88px;
-            background: linear-gradient(125deg, var(--ink) 0%, var(--ink-soft) 58%, var(--sea) 100%);
+            background: #09749b;
             color: var(--paper);
         }
         .hero-grid {
@@ -130,6 +128,9 @@
         }
         .hero-copy > p { max-width: 470px; margin: 0; color: var(--paper); font-size: 1.03rem; }
         .hero-actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 25px; }
+        .hero-actions .button:not(.button-outline) {
+    background: rgba(48, 158, 163, 0.94);
+}
         .supporting-copy { margin-top: 20px !important; color: var(--sea-pale) !important; font-size: .78rem !important; }
         .hero .button-outline {
             border-color: rgba(202, 240, 248, .58);
@@ -137,116 +138,29 @@
         }
         .hero .button-outline:hover { background: rgba(202, 240, 248, .12); color: #fff; }
 
-        /* Replace this placeholder block with an <img> when the final hero image is ready. */
-        .hero-placeholder {
+        .hero-image-frame {
             position: relative;
             min-height: 325px;
             overflow: hidden;
             border: 1px solid rgba(202, 240, 248, .35);
             border-radius: 22px;
-            background: linear-gradient(180deg, var(--ink) 0 52%, var(--sea) 52% 100%);
-            isolation: isolate;
+            background: var(--ink);
         }
-        .hero-placeholder::before,
-        .hero-placeholder::after {
+        .hero-photo {
             position: absolute;
-            z-index: -1;
-            right: -5%;
-            bottom: 34%;
-            left: -5%;
-            height: 44%;
-            background: var(--ink-soft);
-            clip-path: polygon(0 72%, 18% 25%, 34% 58%, 49% 8%, 66% 62%, 78% 30%, 100% 70%, 100% 100%, 0 100%);
-            content: "";
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center 48%;
         }
-        .hero-placeholder::after {
-            z-index: -2;
-            bottom: 29%;
-            height: 46%;
-            background: var(--sea-light);
-            clip-path: polygon(0 82%, 21% 40%, 38% 69%, 55% 15%, 72% 62%, 84% 39%, 100% 68%, 100% 100%, 0 100%);
-            opacity: .8;
+        .wave-edge { height: 1px; background: var(--paper); }
+        .section-light {
+            color: var(--ink);
+            background:
+                linear-gradient(rgba(204, 234, 247, 0.15), rgba(247, 252, 254, .15)),
+                url("assets/img/background1.jpg") center / cover no-repeat;
         }
-        .placeholder-sun {
-            position: absolute;
-            top: 18%;
-            right: 18%;
-            width: 68px;
-            aspect-ratio: 1;
-            border-radius: 50%;
-            background: var(--sea-pale);
-            box-shadow: 0 0 60px rgba(144, 224, 239, .32);
-        }
-        .placeholder-waterline {
-            position: absolute;
-            right: 0;
-            bottom: 24%;
-            left: 0;
-            height: 3px;
-            background: rgba(202, 240, 248, .42);
-        }
-        .placeholder-boat {
-            position: absolute;
-            bottom: 18%;
-            left: 50%;
-            width: 150px;
-            height: 43px;
-            transform: translateX(-50%);
-        }
-        .placeholder-boat::before {
-            position: absolute;
-            right: 0;
-            bottom: 0;
-            left: 0;
-            height: 15px;
-            border-bottom: 5px solid #e7f2e9;
-            border-radius: 0 0 28px 28px;
-            background: #e7f2e9;
-            clip-path: polygon(0 0, 100% 0, 88% 100%, 12% 100%);
-            content: "";
-        }
-        .placeholder-boat::after {
-            position: absolute;
-            bottom: 14px;
-            left: 46px;
-            width: 58px;
-            height: 19px;
-            border: 4px solid var(--sea-light);
-            border-radius: 5px 5px 2px 2px;
-            background: var(--sea);
-            content: "";
-        }
-        .placeholder-mast {
-            position: absolute;
-            bottom: 32px;
-            left: 74px;
-            width: 3px;
-            height: 34px;
-            background: #f5f4e8;
-        }
-        .placeholder-mast::after {
-            position: absolute;
-            top: 2px;
-            left: 3px;
-            width: 19px;
-            height: 12px;
-            background: var(--sea-light);
-            clip-path: polygon(0 0, 100% 50%, 0 100%);
-            content: "";
-        }
-        .image-hint {
-            position: absolute;
-            right: 13px;
-            bottom: 12px;
-            padding: 4px 8px;
-            border: 1px solid rgba(255, 255, 255, .2);
-            border-radius: 6px;
-            background: rgba(3, 4, 94, .82);
-            color: var(--paper);
-            font-size: .67rem;
-        }
-        .wave-edge { height: 25px; background: var(--paper); }
-        .section-light { background: var(--paper); color: var(--ink); }
         .section { padding: 82px 0; }
         #how-it-works { scroll-margin-top: 84px; }
         .section-heading { max-width: 620px; margin: 0 auto 38px; text-align: center; }
@@ -390,7 +304,7 @@
             .nav-links { display: none; }
             .hero { padding: 60px 0 65px; }
             .hero-grid { grid-template-columns: 1fr; gap: 36px; }
-            .hero-placeholder { min-height: 280px; }
+            .hero-image-frame { min-height: 280px; }
             .feature-grid, .trip-grid { grid-template-columns: 1fr; }
             .feature-grid { gap: 12px; }
             .trip-grid { gap: 16px; }
@@ -413,7 +327,7 @@
     <header class="site-header">
         <nav class="shell nav" aria-label="Main navigation">
             <a class="brand" href="index.php" aria-label="GoIsland home">
-                <span class="brand-mark" aria-hidden="true">≈</span>
+                <img class="brand-mark" src="assets/img/goisland-icon-192.png" alt="">
                 <span>GoIsland</span>
             </a>
             <div class="nav-links">
@@ -442,11 +356,8 @@
                     <p class="supporting-copy">Built for four roles: operator, tourism agent, boatman and tourist.</p>
                 </div>
 
-                <div class="hero-placeholder" role="img" aria-label="Replaceable placeholder illustration of a boat among Semporna islands">
-                    <span class="placeholder-sun" aria-hidden="true"></span>
-                    <span class="placeholder-waterline" aria-hidden="true"></span>
-                    <span class="placeholder-boat" aria-hidden="true"><span class="placeholder-mast"></span></span>
-                    <span class="image-hint">Hero image placeholder — replace anytime</span>
+                <div class="hero-image-frame">
+                    <img class="hero-photo" src="assets/img/photo2.jpg" alt="Welcome sign at Sea Garden Water Village in Semporna">
                 </div>
             </div>
         </section>
@@ -543,7 +454,7 @@
 
     <footer class="site-footer">
         <div class="shell footer-inner">
-            <a class="brand" href="index.php"><span class="brand-mark" aria-hidden="true">≈</span><span>GoIsland</span></a>
+            <a class="brand" href="index.php"><img class="brand-mark" src="assets/img/goisland-icon-192.png" alt=""><span>GoIsland</span></a>
             <span>Timbun Mata, Semporna · Island trips, organised.</span>
             <div class="footer-links">
                 <a href="auth/login.php">Log in</a>

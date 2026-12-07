@@ -9,7 +9,7 @@ class WaterSportActivity {
     }
 
     public function getAll() {
-        $stmt = $this->db->query("SELECT * FROM Activity ORDER BY A_name ASC");
+        $stmt = $this->db->query("SELECT * FROM activity ORDER BY A_name ASC");
         return $stmt->fetchAll();
     }
 
@@ -19,8 +19,8 @@ class WaterSportActivity {
         }
 
         $sql = "SELECT a.*
-                FROM Activity a
-                LEFT JOIN ActivityDateAvailability av
+                FROM activity a
+                LEFT JOIN activitydateavailability av
                   ON av.ActivityID = a.ActivityID
                  AND av.available_date = :trip_date
                 WHERE COALESCE(av.is_available, a.A_isAvailableToday) = 1
@@ -34,7 +34,7 @@ class WaterSportActivity {
         $activities = $this->getAvailable($tripDate);
         $usedStmt = $this->db->prepare("
             SELECT COALESCE(SUM(ao.AO_quantityBooked), 0)
-            FROM ActivityAddOn ao
+            FROM activityaddon ao
             JOIN bookings b ON b.booking_id = ao.booking_id
             WHERE ao.ActivityID = :activity_id
               AND b.b_date = :trip_date
@@ -58,13 +58,13 @@ class WaterSportActivity {
     }
 
     public function getById($activityId) {
-        $stmt = $this->db->prepare("SELECT * FROM Activity WHERE ActivityID = :activity_id");
+        $stmt = $this->db->prepare("SELECT * FROM activity WHERE ActivityID = :activity_id");
         $stmt->execute([':activity_id' => $activityId]);
         return $stmt->fetch();
     }
 
     public function create($name, $price, $dailyLimit, $isAvailable) {
-        $stmt = $this->db->prepare("INSERT INTO Activity
+        $stmt = $this->db->prepare("INSERT INTO activity
                                     (A_name, A_price, A_dailyLimit, A_isAvailableToday)
                                     VALUES (:name, :price, :daily_limit, :available)");
         return $stmt->execute([
@@ -76,7 +76,7 @@ class WaterSportActivity {
     }
 
     public function update($activityId, $name, $price, $dailyLimit, $isAvailable) {
-        $stmt = $this->db->prepare("UPDATE Activity SET
+        $stmt = $this->db->prepare("UPDATE activity SET
                                     A_name = :name,
                                     A_price = :price,
                                     A_dailyLimit = :daily_limit,
@@ -93,7 +93,7 @@ class WaterSportActivity {
     }
 
     public function delete($activityId) {
-        $stmt = $this->db->prepare("DELETE FROM Activity WHERE ActivityID = :activity_id");
+        $stmt = $this->db->prepare("DELETE FROM activity WHERE ActivityID = :activity_id");
         $stmt->execute([':activity_id' => $activityId]);
         return true;
     }
@@ -108,7 +108,7 @@ class WaterSportActivity {
         for ($offset = 0; $offset < $days; $offset++) {
             $date = date('Y-m-d', strtotime("$startDate +$offset days"));
             $stmt = $this->db->prepare("SELECT is_available
-                                        FROM ActivityDateAvailability
+                                        FROM activitydateavailability
                                         WHERE ActivityID = :activity_id
                                           AND available_date = :available_date");
             $stmt->execute([
@@ -126,7 +126,7 @@ class WaterSportActivity {
     }
 
     public function saveAvailabilitySchedule($activityId, array $availability) {
-        $stmt = $this->db->prepare("INSERT INTO ActivityDateAvailability
+        $stmt = $this->db->prepare("INSERT INTO activitydateavailability
                                     (ActivityID, available_date, is_available)
                                     VALUES (:activity_id, :available_date, :available)
                                     ON DUPLICATE KEY UPDATE is_available = VALUES(is_available)");
@@ -145,7 +145,7 @@ class WaterSportActivity {
 
     public function getBookingSelections($bookingId) {
         $stmt = $this->db->prepare("SELECT ActivityID, AO_quantityBooked
-                                    FROM ActivityAddOn
+                                    FROM activityaddon
                                     WHERE booking_id = :booking_id");
         $stmt->execute([':booking_id' => $bookingId]);
         $selections = [];
@@ -183,9 +183,9 @@ class WaterSportActivity {
             $available = $this->getAvailable($tripDate);
             $availableIds = array_column($available, 'ActivityID');
 
-            $delete = $this->db->prepare("DELETE FROM ActivityAddOn
+            $delete = $this->db->prepare("DELETE FROM activityaddon
                                           WHERE booking_id = :booking_id AND ActivityID = :activity_id");
-            $upsert = $this->db->prepare("INSERT INTO ActivityAddOn
+            $upsert = $this->db->prepare("INSERT INTO activityaddon
                                           (booking_id, ActivityID, AO_quantityBooked, AO_subtotal)
                                           VALUES (:booking_id, :activity_id, :quantity, :subtotal)
                                           ON DUPLICATE KEY UPDATE
@@ -211,7 +211,7 @@ class WaterSportActivity {
                 }
 
                 $usedStmt = $this->db->prepare("SELECT COALESCE(SUM(ao.AO_quantityBooked), 0)
-                                                FROM ActivityAddOn ao
+                                                FROM activityaddon ao
                                                 JOIN bookings b ON b.booking_id = ao.booking_id
                                                 WHERE ao.ActivityID = :activity_id
                                                   AND b.b_date = :trip_date
@@ -239,7 +239,7 @@ class WaterSportActivity {
             }
 
             $existingStmt = $this->db->prepare("SELECT COALESCE(SUM(AO_subtotal), 0)
-                                                FROM ActivityAddOn WHERE booking_id = :booking_id");
+                                                FROM activityaddon WHERE booking_id = :booking_id");
             $existingStmt->execute([':booking_id' => $bookingId]);
             $addonTotal = (float)$existingStmt->fetchColumn();
 
