@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>GoIsland AR Fishing Guide</title>
+
+<!-- Libraries load from a CDN, so there is nothing to install. -->
+<script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+<style>
+  body { margin: 0; overflow: hidden; font-family: Arial, sans-serif; }
+
+  /* Step panel (sits on top of the camera view) */
+  #panel {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    background: rgba(11, 42, 51, 0.92); color: #fff;
+    padding: 14px 16px calc(14px + env(safe-area-inset-bottom));
+    box-sizing: border-box;
+  }
+  #stepNo  { font-size: 13px; font-weight: bold; color: #F2C879; letter-spacing: .05em; }
+  #stepTitle { font-size: 22px; font-weight: bold; margin: 2px 0 4px; }
+  #stepText  { font-size: 16px; line-height: 1.4; margin: 0 0 12px; }
+  .row { display: flex; gap: 10px; }
+  button {
+    flex: 1; min-height: 48px; border: 0; border-radius: 10px;
+    font-size: 17px; font-weight: bold; cursor: pointer;
+  }
+  #prev { background: #3a5b64; color: #fff; }
+  #next { background: #F2C879; color: #0B2A33; }
+  #lang {
+    position: fixed; top: 12px; right: 12px; z-index: 10;
+    flex: none; min-height: 44px; padding: 0 16px;
+    background: #fff; color: #0B2A33;
+  }
+  #hint {
+    position: fixed; top: 12px; left: 12px; z-index: 10; max-width: 60%;
+    background: rgba(11, 42, 51, 0.85); color: #fff; padding: 8px 12px;
+    border-radius: 10px; font-size: 14px;
+  }
+</style>
+</head>
+<body>
+
+<div id="hint">Point your camera at the GoIsland marker card</div>
+<button id="lang" type="button">BM</button>
+
+<div id="panel">
+  <div id="stepNo"></div>
+  <div id="stepTitle"></div>
+  <p id="stepText"></p>
+  <div class="row">
+    <button id="prev" type="button">Back</button>
+    <button id="next" type="button">Next</button>
+  </div>
+</div>
+
+
+<a-scene
+  mindar-image="imageTargetSrc: ./targets.mind; uiScanning: no; uiLoading: yes;"
+  color-space="sRGB"
+  renderer="colorManagement: true, physicallyCorrectLights"
+  vr-mode-ui="enabled: false"
+  device-orientation-permission-ui="enabled: false">
+
+  <a-assets>
+    <a-asset-item id="fishModel" src="./models/fish.glb"></a-asset-item>
+  </a-assets>
+
+  <a-camera position="0 0 0" look-controls="enabled: false"></a-camera>
+
+  <!-- Everything inside this entity appears on the marker -->
+  <a-entity mindar-image-target="targetIndex: 0" id="target">
+
+    <!-- Placeholder reel built from simple shapes.
+         Replace with: <a-gltf-model src="#reelModel" scale="0.3 0.3 0.3"></a-gltf-model> -->
+    <a-entity id="reel" position="0 0 0.15" rotation="90 0 0">
+      <a-cylinder radius="0.18" height="0.05" color="#F2C879"></a-cylinder>
+      <a-cylinder radius="0.08" height="0.08" color="#0E6B73"></a-cylinder>
+      <a-cylinder radius="0.19" height="0.01" position="0 0.03 0" color="#5A3A1A"></a-cylinder>
+      <a-cylinder radius="0.19" height="0.01" position="0 -0.03 0" color="#5A3A1A"></a-cylinder>
+    </a-entity>
+
+    <!-- Hook and bait (shown from step 2) -->
+    <a-entity id="hook" position="0.3 0.05 0.15" visible="false">
+      <a-torus radius="0.05" radius-tubular="0.008" arc="270" color="#cccccc" rotation="0 0 90"></a-torus>
+      <a-sphere radius="0.04" position="0 -0.08 0" color="#E4572E"></a-sphere>
+    </a-entity>
+
+    <!-- Fish model (shown in step 4) -->
+    <a-entity id="fish" position="0 -0.3 0.15" visible="false">
+      <a-gltf-model src="#fishModel" scale="0.18 0.18 0.18"></a-gltf-model>
+    </a-entity>
+
+  </a-entity>
+</a-scene>
+
+<script>
+  // ------------------------------------------------------------
+  // Step text. Confirm the real technique with a boatman, and
+  // have a native speaker check the Bahasa Malaysia wording.
+  // ------------------------------------------------------------
+  const STEPS = [
+    {
+      show: ['reel'],
+      en: { title: 'Hold the reel',        text: 'Hold the hand reel firmly in one hand. Keep the line free to run.' },
+      ms: { title: 'Pegang gulungan tali', text: 'Pegang gulungan tali pancing dengan kuat. Biarkan tali bergerak bebas.' }
+    },
+    {
+      show: ['reel', 'hook'],
+      en: { title: 'Hook the bait',        text: 'Put the bait on the hook so it cannot slip off.' },
+      ms: { title: 'Pasang umpan',         text: 'Letakkan umpan pada mata kail supaya tidak mudah tercabut.' }
+    },
+    {
+      show: ['reel', 'hook'],
+      en: { title: 'Drop the line',        text: 'Let the line run out slowly until it reaches the depth you want.' },
+      ms: { title: 'Turunkan tali',        text: 'Lepaskan tali perlahan-lahan sehingga mencapai kedalaman yang diingini.' }
+    },
+    {
+      show: ['reel', 'fish'],
+      en: { title: 'Feel the bite, pull in', text: 'When you feel a tug, pull the line in hand over hand, steadily.' },
+      ms: { title: 'Rasa tarikan, tarik naik', text: 'Apabila terasa tarikan, tarik tali naik dengan tangan secara stabil.' }
+    }
+  ];
+
+  const UI = {
+    en: { next: 'Next', prev: 'Back', done: 'Start again', step: 'STEP', of: 'OF', other: 'BM', hint: 'Point your camera at the GoIsland marker card' },
+    ms: { next: 'Seterusnya', prev: 'Kembali', done: 'Mula semula', step: 'LANGKAH', of: 'DARIPADA', other: 'EN', hint: 'Halakan kamera ke kad penanda GoIsland' }
+  };
+
+  let step = 0;
+  let lang = 'en';
+
+  function render() {
+    const s = STEPS[step][lang];
+    const u = UI[lang];
+    document.getElementById('stepNo').textContent = u.step + ' ' + (step + 1) + ' ' + u.of + ' ' + STEPS.length;
+    document.getElementById('stepTitle').textContent = s.title;
+    document.getElementById('stepText').textContent = s.text;
+    document.getElementById('prev').textContent = u.prev;
+    document.getElementById('next').textContent = (step === STEPS.length - 1) ? u.done : u.next;
+    document.getElementById('lang').textContent = u.other;
+    document.getElementById('hint').textContent = u.hint;
+    document.getElementById('prev').style.visibility = step === 0 ? 'hidden' : 'visible';
+
+    // Show only the 3D parts that belong to this step
+    ['reel', 'hook', 'fish'].forEach(function (id) {
+      const el = document.getElementById(id);
+      if (el) el.setAttribute('visible', STEPS[step].show.indexOf(id) !== -1);
+    });
+  }
+
+  document.getElementById('next').addEventListener('click', function () {
+    step = (step + 1) % STEPS.length;
+    render();
+  });
+  document.getElementById('prev').addEventListener('click', function () {
+    if (step > 0) { step--; render(); }
+  });
+  document.getElementById('lang').addEventListener('click', function () {
+    lang = (lang === 'en') ? 'ms' : 'en';
+    render();
+  });
+
+  // Hide the "point your camera" hint once the marker is found
+  document.addEventListener('DOMContentLoaded', function () {
+    const target = document.getElementById('target');
+    target.addEventListener('targetFound',  function () { document.getElementById('hint').style.display = 'none'; });
+    target.addEventListener('targetLost',   function () { document.getElementById('hint').style.display = 'block'; });
+  });
+
+  render();
+</script>
+</body>
+</html>
