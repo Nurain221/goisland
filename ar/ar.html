@@ -123,28 +123,33 @@
     {
       show: ['reel'],
       en: { title: 'Hold the reel',        text: 'Hold the hand reel firmly in one hand. Keep the line free to run.' },
-      ms: { title: 'Pegang gulungan tali', text: 'Pegang gulungan tali pancing dengan kuat. Biarkan tali bergerak bebas.' }
+      ms: { title: 'Pegang gulungan tali', text: 'Pegang gulungan tali pancing dengan kuat. Biarkan tali bergerak bebas.' },
+      zh: { title: '握住手摇线轮', text: '用一只手牢牢握住手摇线轮，并确保鱼线可以顺畅放出。' }
     },
     {
       show: ['reel', 'hook', 'line'],
       en: { title: 'Hook the bait',        text: 'Put the bait on the hook so it cannot slip off.' },
-      ms: { title: 'Pasang umpan',         text: 'Letakkan umpan pada mata kail supaya tidak mudah tercabut.' }
+      ms: { title: 'Pasang umpan',         text: 'Letakkan umpan pada mata kail supaya tidak mudah tercabut.' },
+      zh: { title: '把鱼饵挂上鱼钩', text: '将鱼饵挂在鱼钩上，确保它不会脱落。' }
     },
     {
       show: ['reel', 'hook', 'line'],
       en: { title: 'Drop the line',        text: 'Let the line run out slowly until it reaches the depth you want.' },
-      ms: { title: 'Turunkan tali',        text: 'Lepaskan tali perlahan-lahan sehingga mencapai kedalaman yang diingini.' }
+      ms: { title: 'Turunkan tali',        text: 'Lepaskan tali perlahan-lahan sehingga mencapai kedalaman yang diingini.' },
+      zh: { title: '慢慢放线', text: '慢慢放出鱼线，直到达到您想要的深度。' }
     },
     {
       show: ['reel', 'hook', 'line', 'fish'],
       en: { title: 'Feel the bite, pull in', text: 'When you feel a tug, pull the line in hand over hand, steadily.' },
-      ms: { title: 'Rasa tarikan, tarik naik', text: 'Apabila terasa tarikan, tarik tali naik dengan tangan secara stabil.' }
+      ms: { title: 'Rasa tarikan, tarik naik', text: 'Apabila terasa tarikan, tarik tali naik dengan tangan secara stabil.' },
+      zh: { title: '感觉到鱼咬钩后收线', text: '感觉到鱼线被拉动时，双手交替，平稳地将鱼线拉回来。' }
     }
   ];
 
   const UI = {
     en: { next: 'Next', prev: 'Back', done: 'Start again', step: 'STEP', of: 'OF', other: 'BM', hint: 'Point your camera at the GoIsland marker card' },
-    ms: { next: 'Seterusnya', prev: 'Kembali', done: 'Mula semula', step: 'LANGKAH', of: 'DARIPADA', other: 'EN', hint: 'Halakan kamera ke kad penanda GoIsland' }
+    ms: { next: 'Seterusnya', prev: 'Kembali', done: 'Mula semula', step: 'LANGKAH', of: 'DARIPADA', other: '中文', hint: 'Halakan kamera ke kad penanda GoIsland' },
+    zh: { next: '下一步', prev: '上一步', done: '重新开始', step: '步骤', of: '/', other: 'EN', hint: '将相机对准 GoIsland 标记卡' }
   };
 
   let step = 0;
@@ -161,6 +166,7 @@
     renderedStep = step;
     const s = STEPS[step][lang];
     const u = UI[lang];
+    document.documentElement.lang = lang === 'zh' ? 'zh-CN' : lang;
     document.getElementById('stepNo').textContent = u.step + ' ' + (step + 1) + ' ' + u.of + ' ' + STEPS.length;
     document.getElementById('stepTitle').textContent = s.title;
     document.getElementById('stepText').textContent = s.text;
@@ -310,7 +316,7 @@
     if (step > 0) { step--; render(); }
   });
   document.getElementById('lang').addEventListener('click', function () {
-    lang = (lang === 'en') ? 'ms' : 'en';
+    lang = lang === 'en' ? 'ms' : lang === 'ms' ? 'zh' : 'en';
     render();
   });
 

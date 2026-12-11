@@ -193,91 +193,39 @@
             border-radius: 18px;
             background: #fff;
             box-shadow: 0 12px 30px rgba(3, 4, 94, .07);
+            transition: transform .2s ease, box-shadow .2s ease;
+        }
+        .trip-card:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 18px 38px rgba(3, 4, 94, .13);
         }
         .trip-photo {
-            position: relative;
             overflow: hidden;
-            aspect-ratio: 1.55;
-            isolation: isolate;
-            background: linear-gradient(180deg, #90e0ef 0%, #caf0f8 53%, #00b4d8 53%, #0077b6 100%);
+            aspect-ratio: 1.35;
+            background: var(--sea-pale);
         }
-        .trip-photo-organise {
-            background: linear-gradient(180deg, #90e0ef 0%, #caf0f8 48%, #0077b6 48%, #00b4d8 100%);
+        .trip-photo img {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            transition: transform .4s ease;
         }
-        .trip-photo-explore {
-            background: linear-gradient(180deg, #caf0f8 0%, #90e0ef 52%, #00b4d8 52%, #0077b6 100%);
-        }
-        .trip-photo::before {
-            position: absolute;
-            z-index: -1;
-            right: -8%;
-            bottom: 32%;
-            left: -8%;
-            height: 48%;
-            background: var(--ink-soft);
-            clip-path: polygon(0 76%, 15% 34%, 27% 59%, 44% 5%, 60% 65%, 76% 28%, 100% 75%, 100% 100%, 0 100%);
-            content: "";
-        }
-        .trip-photo::after {
-            position: absolute;
-            z-index: -1;
-            right: -10%;
-            bottom: -18%;
-            left: -10%;
-            height: 58%;
-            border-radius: 50% 50% 0 0 / 20% 20% 0 0;
-            background: var(--sea);
-            content: "";
-        }
-        .trip-photo-organise::before { background: #023e8a; }
-        .trip-photo-organise::after { background: #00b4d8; }
-        .trip-photo-explore::before { background: #0077b6; }
-        .trip-photo-explore::after { background: #023e8a; }
-        .photo-sun {
-            position: absolute;
-            top: 16%;
-            right: 15%;
-            width: 15%;
-            aspect-ratio: 1;
-            border-radius: 50%;
-            background: #fff;
-            box-shadow: 0 0 36px rgba(255, 255, 255, .55);
-        }
-        .photo-boat {
-            position: absolute;
-            bottom: 24%;
-            left: 47%;
-            width: 23%;
-            height: 7%;
-            border-radius: 0 0 50% 50%;
-            background: var(--ink);
-        }
-        .photo-boat::before {
-            position: absolute;
-            bottom: 100%;
-            left: 46%;
-            width: 3px;
-            height: 180%;
-            background: var(--ink);
-            content: "";
-        }
-        .photo-label {
-            position: absolute;
-            bottom: 12px;
-            left: 12px;
-            padding: 4px 9px;
-            border: 1px solid rgba(255, 255, 255, .45);
-            border-radius: 999px;
-            background: rgba(3, 4, 94, .76);
-            color: #fff;
-            font-size: .68rem;
-            font-weight: 700;
-            letter-spacing: .02em;
+        .trip-card:hover .trip-photo img { transform: scale(1.04); }
+        .trip-photo-fishing img { object-position: center 38%; }
+        .trip-category {
+            color: var(--sea);
+            font-size: .72rem;
+            font-weight: 800;
+            letter-spacing: .08em;
+            text-transform: uppercase;
         }
         .trip-card-content { padding: 20px 21px 23px; }
-        .step-number { color: var(--sea); font-size: .76rem; font-weight: 800; letter-spacing: .08em; }
-        .trip-card h3 { margin: 8px 0 6px; font-size: 1.12rem; }
+        .trip-card h3 { margin: 5px 0 6px; font-size: 1.12rem; }
         .trip-card p { margin: 0; color: var(--muted); font-size: .92rem; }
+        @media (prefers-reduced-motion: reduce) {
+            .trip-card, .trip-photo img { transition: none; }
+        }
         .guide-panel {
             display: grid;
             grid-template-columns: 1fr auto;
@@ -308,7 +256,7 @@
             .feature-grid, .trip-grid { grid-template-columns: 1fr; }
             .feature-grid { gap: 12px; }
             .trip-grid { gap: 16px; }
-            .trip-photo { aspect-ratio: 1.8; }
+            .trip-photo { aspect-ratio: 1.55; }
             .section { padding: 64px 0; }
             .guide-panel { grid-template-columns: 1fr; padding: 27px; }
             .guide-panel .button { justify-self: start; }
@@ -332,8 +280,7 @@
             </a>
             <div class="nav-links">
                 <a href="#features">Features</a>
-                <a href="#who-its-for">Who it is for</a>
-                <a href="#how-it-works">How it works</a>
+                <a href="#how-it-works">Island experiences</a>
                 <a href="#ar-guide">AR guide</a>
             </div>
             <div class="nav-actions">
@@ -353,7 +300,7 @@
                     <div class="hero-actions">
                         <a class="button" href="auth/register.php">Book a trip</a>
                     </div>
-                    <p class="supporting-copy">Built for four roles: operator, tourism agent, boatman and tourist.</p>
+                    <p class="supporting-copy">Built for four roles: tourist, tourism agent, boatman and admin.</p>
                 </div>
 
                 <div class="hero-image-frame">
@@ -393,45 +340,39 @@
         <section class="section" id="how-it-works">
             <div class="shell">
                 <div class="section-heading">
-                    <span class="eyebrow">A simpler trip flow</span>
-                    <h2>From request to island day</h2>
-                    <p>Clear steps help tourists and local teams stay on the same page.</p>
+                    <span class="eyebrow">Timbun Mata Island</span>
+                    <h2>A taste of island life</h2>
+                    <p>Stay over the water, head out for a fishing adventure, and savour fresh local seafood.</p>
                 </div>
                 <div class="trip-grid">
                     <article class="trip-card">
-                        <div class="trip-photo trip-photo-request" role="img" aria-label="Illustrated photo placeholder for planning an island trip">
-                            <span class="photo-sun" aria-hidden="true"></span>
-                            <span class="photo-boat" aria-hidden="true"></span>
-                            <span class="photo-label" aria-hidden="true">Photo placeholder</span>
+                        <div class="trip-photo">
+                            <img src="assets/img/photo6.jpeg" alt="Water villa at Timbun Mata Island" loading="lazy" decoding="async">
                         </div>
                         <div class="trip-card-content">
-                            <span class="step-number">01 — REQUEST</span>
-                            <h3>Plan your trip</h3>
-                            <p>Tourists or agents submit a booking request with trip and passenger details.</p>
+                            <span class="trip-category">Island Hopping • Gusung</span>
+                            <h3>Step onto powdery white sand</h3>
+                            <p>Step off the boat onto soft white sandbars and wade through Semporna’s clearest turquoise waters.</p>
                         </div>
                     </article>
                     <article class="trip-card">
-                        <div class="trip-photo trip-photo-organise" role="img" aria-label="Illustrated photo placeholder for preparing a boat">
-                            <span class="photo-sun" aria-hidden="true"></span>
-                            <span class="photo-boat" aria-hidden="true"></span>
-                            <span class="photo-label" aria-hidden="true">Photo placeholder</span>
+                        <div class="trip-photo trip-photo-fishing">
+                            <img src="assets/img/photo4.jpeg" alt="Visitors fishing with a local boatman" loading="lazy" decoding="async">
                         </div>
                         <div class="trip-card-content">
-                            <span class="step-number">02 — ORGANISE</span>
-                            <h3>Prepare the boat</h3>
-                            <p>Operators review requests and coordinate boat assignments and trip information.</p>
+                            <span class="trip-category">Fishing • TImbun Mata</span>
+                            <h3>Cast a line into adventure</h3>
+                            <p>Head out with a local boatman and enjoy a memorable day of fishing.</p>
                         </div>
                     </article>
                     <article class="trip-card">
-                        <div class="trip-photo trip-photo-explore" role="img" aria-label="Illustrated photo placeholder for exploring the Semporna islands">
-                            <span class="photo-sun" aria-hidden="true"></span>
-                            <span class="photo-boat" aria-hidden="true"></span>
-                            <span class="photo-label" aria-hidden="true">Photo placeholder</span>
+                        <div class="trip-photo">
+                            <img src="assets/img/photo5.jpeg" alt="Fresh seafood prepared for visitors in Semporna" loading="lazy" decoding="async">
                         </div>
                         <div class="trip-card-content">
-                            <span class="step-number">03 — EXPLORE</span>
-                            <h3>Enjoy Semporna</h3>
-                            <p>Boatmen use the trip details, while visitors discover marine life with the AR guide.</p>
+                            <span class="trip-category">Eat • Local flavours</span>
+                            <h3>Savour the taste of the sea</h3>
+                            <p>Treat yourself to fresh, delicious seafood and a true taste of island life.</p>
                         </div>
                     </article>
                 </div>
@@ -442,11 +383,11 @@
             <div class="shell">
                 <div class="guide-panel">
                     <div>
-                        <span class="eyebrow">Coming into view</span>
+                        <span class="eyebrow">TRY IN AR NOW!</span>
                         <h2>AR fishing guide</h2>
                         <p>The GoIsland AR guide is designed to help visitors set up their fishing experience.</p>
                     </div>
-                    <a class="button" href="auth/register.php">Get started</a>
+                    <a class="button" href="ar/ar.html">Get started</a>
                 </div>
             </div>
         </section>
