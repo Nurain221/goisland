@@ -107,12 +107,12 @@
     <!-- Hook and bait (shown from step 2) -->
     <a-entity id="hook" position="0.5 0.05 0.38" visible="false">
       <a-gltf-model id="hookModelView" src="#hookModel" scale="0.12 0.12 0.12"></a-gltf-model>
-      <a-gltf-model src="#squidBaitModel" position="0 -0.08 0" scale="0.04 0.04 0.04" rotation="90 0 0"></a-gltf-model>
+      <a-gltf-model src="#squidBaitModel" position="0 -0.08 0" scale="0.03 0.03 0.03" rotation="90 0 0"></a-gltf-model>
     </a-entity>
 
     <!-- Fish model (shown in step 4) -->
-    <a-entity id="fish" position="0 -0.3 0.15" visible="false">
-      <a-gltf-model src="#fishModel" scale="0.16 0.16 0.16" rotation="0 70 0"></a-gltf-model>
+    <a-entity id="fish" position="0.8 -0.53 0.3" visible="false">
+      <a-gltf-model src="#fishModel" scale="0.073 0.073 0.073" rotation="0 -70 0"></a-gltf-model>
     </a-entity>
 
   </a-entity>
@@ -136,7 +136,7 @@
       ms: { title: 'Turunkan tali',        text: 'Lepaskan tali perlahan-lahan sehingga mencapai kedalaman yang diingini.' }
     },
     {
-      show: ['reel', 'fish'],
+      show: ['reel', 'hook', 'line', 'fish'],
       en: { title: 'Feel the bite, pull in', text: 'When you feel a tug, pull the line in hand over hand, steadily.' },
       ms: { title: 'Rasa tarikan, tarik naik', text: 'Apabila terasa tarikan, tarik tali naik dengan tangan secara stabil.' }
     }
@@ -149,8 +149,16 @@
 
   let step = 0;
   let lang = 'en';
+  let renderedStep = step;
+  let hookEyeInHook;
+  let dropAnimationFrame = null;
+  const HOOK_START = { x: 0.5, y: 0.05, z: 0.38 };
+  const HOOK_END_Y = -0.45;
+  const DROP_DURATION = 4500;
 
   function render() {
+    const previousStep = renderedStep;
+    renderedStep = step;
     const s = STEPS[step][lang];
     const u = UI[lang];
     document.getElementById('stepNo').textContent = u.step + ' ' + (step + 1) + ' ' + u.of + ' ' + STEPS.length;
@@ -167,48 +175,56 @@
       const el = document.getElementById(id);
       if (el) el.setAttribute('visible', STEPS[step].show.indexOf(id) !== -1);
     });
+
+    if (step === 2 && previousStep === 1) startHookDrop();
+    else if (step === 3 && previousStep === 2) finishHookDrop();
+    else if (step <= 1 && previousStep >= 2) resetHookDrop();
   }
 
-  function updateFishingLine() {
+  function cacheHookEye() {
     const THREE = AFRAME.THREE;
-    const reel = document.getElementById('reel').object3D;
-    const hook = document.getElementById('hook').object3D;
     const hookModel = document.getElementById('hookModelView');
     const hookMesh = hookModel.getObject3D('mesh');
 
     if (!hookMesh) return;
 
-    reel.updateMatrix();
-    hook.updateMatrix();
     hookModel.object3D.updateMatrix();
-
-    // Anchor on the upper yellow rim in reel-local coordinates.
-    const start = new THREE.Vector3(0.155, 0.025, 0)
-      .applyMatrix4(reel.matrix);
-
-    const hookToTarget = new THREE.Matrix4().multiplyMatrices(hook.matrix, hookModel.object3D.matrix);
     const hookBounds = new THREE.Box3();
     function addHookBounds(object, parentMatrix) {
       if (object.matrixAutoUpdate) object.updateMatrix();
-      const objectToTarget = new THREE.Matrix4().multiplyMatrices(parentMatrix, object.matrix);
+      const objectToHook = new THREE.Matrix4().multiplyMatrices(parentMatrix, object.matrix);
       if (object.isMesh && object.geometry) {
         if (!object.geometry.boundingBox) object.geometry.computeBoundingBox();
-        hookBounds.union(object.geometry.boundingBox.clone().applyMatrix4(objectToTarget));
+        hookBounds.union(object.geometry.boundingBox.clone().applyMatrix4(objectToHook));
       }
       object.children.forEach(function (child) {
-        addHookBounds(child, objectToTarget);
+        addHookBounds(child, objectToHook);
       });
     }
-    addHookBounds(hookMesh, hookToTarget);
+    addHookBounds(hookMesh, hookModel.object3D.matrix);
 
     if (hookBounds.isEmpty()) throw new Error('Hook model has no mesh geometry');
 
-    // Attach to the top-center of the hook model, where its eye is.
-    const end = new THREE.Vector3(
+    // Inset from the model's highest point so the line meets the hook eye.
+    hookEyeInHook = new THREE.Vector3(
       (hookBounds.min.x + hookBounds.max.x) / 2,
-      hookBounds.max.y,
+      hookBounds.max.y - (hookBounds.max.y - hookBounds.min.y) * 0.04,
       (hookBounds.min.z + hookBounds.max.z) / 2
     );
+  }
+
+  function updateFishingLine() {
+    if (!hookEyeInHook) return;
+    const THREE = AFRAME.THREE;
+    const reel = document.getElementById('reel').object3D;
+    const hook = document.getElementById('hook').object3D;
+    reel.updateMatrix();
+    hook.updateMatrix();
+
+    // Keep the line anchored to the upper yellow rim and the moving hook eye.
+    const start = new THREE.Vector3(0.155, 0.025, 0)
+      .applyMatrix4(reel.matrix);
+    const end = hookEyeInHook.clone().applyMatrix4(hook.matrix);
 
     const direction = end.clone().sub(start);
     const rotation = new THREE.Euler().setFromQuaternion(
@@ -225,9 +241,66 @@
     line.setAttribute('height', direction.length());
   }
 
+  function resetHookDrop() {
+    if (dropAnimationFrame !== null) {
+      cancelAnimationFrame(dropAnimationFrame);
+      dropAnimationFrame = null;
+    }
+
+    const hook = document.getElementById('hook').object3D;
+    hook.position.set(HOOK_START.x, HOOK_START.y, HOOK_START.z);
+    hook.updateMatrix();
+    updateFishingLine();
+  }
+
+  function finishHookDrop() {
+    if (dropAnimationFrame !== null) {
+      cancelAnimationFrame(dropAnimationFrame);
+      dropAnimationFrame = null;
+    }
+
+    const hook = document.getElementById('hook').object3D;
+    hook.position.set(HOOK_START.x, HOOK_END_Y, HOOK_START.z);
+    hook.updateMatrix();
+    updateFishingLine();
+  }
+
+  function startHookDrop() {
+    resetHookDrop();
+    const hook = document.getElementById('hook').object3D;
+    const startedAt = performance.now();
+
+    function animateDrop(now) {
+      if (step !== 2) {
+        resetHookDrop();
+        return;
+      }
+
+      const progress = Math.min((now - startedAt) / DROP_DURATION, 1);
+      const eased = 0.5 - 0.5 * Math.cos(Math.PI * progress);
+      hook.position.y = HOOK_START.y + (HOOK_END_Y - HOOK_START.y) * eased;
+      hook.updateMatrix();
+      updateFishingLine();
+
+      if (progress < 1) {
+        dropAnimationFrame = requestAnimationFrame(animateDrop);
+      } else {
+        dropAnimationFrame = null;
+      }
+    }
+
+    dropAnimationFrame = requestAnimationFrame(animateDrop);
+  }
+
   const hookModelView = document.getElementById('hookModelView');
-  hookModelView.addEventListener('model-loaded', updateFishingLine);
-  if (hookModelView.getObject3D('mesh')) updateFishingLine();
+  hookModelView.addEventListener('model-loaded', function () {
+    cacheHookEye();
+    updateFishingLine();
+  });
+  if (hookModelView.getObject3D('mesh')) {
+    cacheHookEye();
+    updateFishingLine();
+  }
 
   document.getElementById('next').addEventListener('click', function () {
     step = (step + 1) % STEPS.length;
